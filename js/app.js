@@ -14,14 +14,16 @@ import {
   subscribeSquadMeta,
   setSquadLeader,
   removeSquadMember,
+  leaveSquadMember,
   pingMember,
   flushDemoQueue,
   getStoreMode
 } from './store.js';
 
 const SESSION_KEY = 'unlost_session_v1';
+const CREATED_SQUADS_KEY = 'unlost_created_squads_v1';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const AUTO_PING_MS = 30_000;
+const AUTO_PING_MS = 600_000;
 const FRESHNESS_TICK_MS = 10_000;
 const STALE_THRESHOLD_MS = 15 * 60_000;
 
@@ -175,6 +177,28 @@ function clearSession() {
   }
 }
 
+function loadCreatedSquads() {
+  try {
+    const raw = localStorage.getItem(CREATED_SQUADS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordCreatedSquad(code) {
+  const normalized = String(code || '').trim().toUpperCase();
+  if (!normalized) return;
+  const list = loadCreatedSquads().filter((item) => item !== normalized);
+  list.push(normalized);
+  try {
+    localStorage.setItem(CREATED_SQUADS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function showToast(message) {
   if (!els.toast) return;
   els.toast.textContent = message;
@@ -288,9 +312,9 @@ function updateSyncIndicator() {
 
 function updateDockMeta() {
   if (!state.lastPingTs) {
-    els.dockMeta.textContent = 'Auto-ping 30s';
+    els.dockMeta.textContent = 'Auto-ping 10m';
   } else {
-    els.dockMeta.textContent = `Last ping: ${formatAge(state.lastPingTs)} · Auto 30s`;
+    els.dockMeta.textContent = `Last ping: ${formatAge(state.lastPingTs)} · Auto 10m`;
   }
 
   if (state.myCoords?.source === 'gps') {
@@ -870,9 +894,14 @@ function enterSquadRoom(session, { isCreator = false } = {}) {
   saveSession(normalizedSession);
   showLobbyError('');
 
+  if (isCreator) {
+    recordCreatedSquad(normalizedSession.code);
+  }
+  const isOwner = isCreator || loadCreatedSquads().includes(normalizedSession.code);
+
   state.hasSeenSelfInSquad = false;
   state.isLeavingVoluntarily = false;
-  state.roomLeaderUid = isCreator ? normalizedSession.uid : null;
+  state.roomLeaderUid = isOwner ? normalizedSession.uid : null;
   state.leaderUid = resolveLeaderUid();
 
   els.lobbyView.hidden = true;
@@ -883,15 +912,15 @@ function enterSquadRoom(session, { isCreator = false } = {}) {
   updateSyncIndicator();
   updateDockMeta();
 
-  if (isCreator) {
+  if (isOwner) {
     setSquadLeader(normalizedSession.code, normalizedSession.uid);
   }
 
   state.unsubscribeMeta?.();
   state.unsubscribeMeta = subscribeSquadMeta(normalizedSession.code, ({ leaderUid }) => {
     if (leaderUid) {
-      state.roomLeaderUid = leaderUid;
-    } else if (!isCreator) {
+      state.roomLeaderUid = isOwner ? normalizedSession.uid : leaderUid;
+    } else if (!isOwner) {
       state.roomLeaderUid = null;
     }
     state.leaderUid = resolveLeaderUid();
@@ -924,7 +953,10 @@ function enterSquadRoom(session, { isCreator = false } = {}) {
   performPing({ silent: true, showSyncToast: false });
 }
 
-function leaveSquadRoom() {
+async function leaveSquadRoom() {
+  const leavingCode = state.session?.code;
+  const leavingUid = state.session?.uid;
+
   stopTimers();
   state.unsubscribe?.();
   state.unsubscribe = null;
@@ -951,6 +983,10 @@ function leaveSquadRoom() {
   els.squadView.hidden = true;
   els.lobbyView.hidden = false;
   els.inputSquadCode.value = '';
+
+  if (leavingCode && leavingUid) {
+    await leaveSquadMember(leavingCode, leavingUid);
+  }
 }
 
 function bindEvents() {
@@ -1013,9 +1049,9 @@ function bindEvents() {
     }
   });
 
-  els.btnLeaveSquad.addEventListener('click', () => {
+  els.btnLeaveSquad.addEventListener('click', async () => {
     state.isLeavingVoluntarily = true;
-    leaveSquadRoom();
+    await leaveSquadRoom();
     showToast('Left squad');
   });
 
