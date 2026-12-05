@@ -11,6 +11,9 @@ import {
 import {
   initStore,
   subscribeSquad,
+  subscribeSquadMeta,
+  setSquadLeader,
+  removeSquadMember,
   pingMember,
   flushDemoQueue,
   getStoreMode
@@ -41,6 +44,11 @@ const state = {
   myCoords: null,
   batteryLevel: null,
   unsubscribe: null,
+  unsubscribeMeta: null,
+  roomLeaderUid: null,
+  leaderUid: null,
+  hasSeenSelfInSquad: false,
+  isLeavingVoluntarily: false,
   autoPingTimer: null,
   freshnessTimer: null,
   lastPingTs: null,
@@ -303,14 +311,30 @@ function renderStatusChips() {
   });
 }
 
+function resolveLeaderUid() {
+  if (state.roomLeaderUid) return state.roomLeaderUid;
+  if (!state.members.length) return null;
+
+  const byJoin = [...state.members].sort((a, b) => {
+    const aTime = Number.isFinite(a.joinedAt) ? a.joinedAt : (Number.isFinite(a.ts) ? a.ts : Infinity);
+    const bTime = Number.isFinite(b.joinedAt) ? b.joinedAt : (Number.isFinite(b.ts) ? b.ts : Infinity);
+    if (aTime !== bTime) return aTime - bTime;
+    return String(a.uid || '').localeCompare(String(b.uid || ''));
+  });
+  return byJoin[0]?.uid || null;
+}
+
 function createMemberCard(member) {
   const isSelf = member.uid === state.session?.uid;
+  const isLeader = member.uid === state.leaderUid;
+  const canRemove = state.session?.uid === state.leaderUid && !isSelf;
   const stale = isStale(member.ts);
   const lost = member.status === 'Lost';
 
-  const card = document.createElement(isSelf ? 'div' : 'button');
+  const card = document.createElement('div');
   if (!isSelf) {
-    card.type = 'button';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
     card.dataset.uid = member.uid;
     card.setAttribute('aria-label', `Lock compass onto ${member.name}`);
   }
@@ -336,6 +360,13 @@ function createMemberCard(member) {
     youTag.className = 'you-tag';
     youTag.textContent = 'YOU';
     nameWrap.appendChild(youTag);
+  }
+
+  if (isLeader) {
+    const leaderTag = document.createElement('span');
+    leaderTag.className = 'leader-tag';
+    leaderTag.textContent = 'LEADER';
+    nameWrap.appendChild(leaderTag);
   }
 
   const statusPill = document.createElement('span');
@@ -385,6 +416,16 @@ function createMemberCard(member) {
     battEl.textContent = '--%';
   }
   rightMeta.appendChild(battEl);
+
+  if (canRemove) {
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'member-remove-btn';
+    removeBtn.dataset.removeUid = member.uid;
+    removeBtn.setAttribute('aria-label', `Remove ${member.name || 'member'}`);
+    removeBtn.textContent = 'REMOVE';
+    rightMeta.appendChild(removeBtn);
+  }
 
   if (!isSelf) {
     const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -774,7 +815,8 @@ async function performPing({ silent = false, showSyncToast = true } = {}) {
       lng: state.myCoords.lng,
       status: state.session.status || 'Mainstage',
       battery: state.batteryLevel,
-      ts: now
+      ts: now,
+      joinedAt: state.session.joinedAt
     });
 
     state.lastPingTs = now;
@@ -820,22 +862,56 @@ function stopTimers() {
   state.freshnessTimer = null;
 }
 
-function enterSquadRoom(session) {
-  saveSession(session);
+function enterSquadRoom(session, { isCreator = false } = {}) {
+  const normalizedSession = {
+    ...session,
+    joinedAt: Number.isFinite(session.joinedAt) ? session.joinedAt : Date.now()
+  };
+  saveSession(normalizedSession);
   showLobbyError('');
+
+  state.hasSeenSelfInSquad = false;
+  state.isLeavingVoluntarily = false;
+  state.roomLeaderUid = isCreator ? normalizedSession.uid : null;
+  state.leaderUid = resolveLeaderUid();
 
   els.lobbyView.hidden = true;
   els.squadView.hidden = false;
-  els.headerSquadCode.textContent = session.code;
+  els.headerSquadCode.textContent = normalizedSession.code;
 
   renderStatusChips();
   updateSyncIndicator();
   updateDockMeta();
 
+  if (isCreator) {
+    setSquadLeader(normalizedSession.code, normalizedSession.uid);
+  }
+
+  state.unsubscribeMeta?.();
+  state.unsubscribeMeta = subscribeSquadMeta(normalizedSession.code, ({ leaderUid }) => {
+    if (leaderUid) {
+      state.roomLeaderUid = leaderUid;
+    } else if (!isCreator) {
+      state.roomLeaderUid = null;
+    }
+    state.leaderUid = resolveLeaderUid();
+    renderSquadList();
+  });
+
   state.unsubscribe?.();
-  state.unsubscribe = subscribeSquad(session.code, ({ members, hasPendingWrites }) => {
+  state.unsubscribe = subscribeSquad(normalizedSession.code, ({ members, hasPendingWrites }) => {
+    const selfPresent = members.some((m) => m.uid === state.session?.uid);
+    if (selfPresent) {
+      state.hasSeenSelfInSquad = true;
+    } else if (state.hasSeenSelfInSquad && !state.isLeavingVoluntarily && state.session) {
+      leaveSquadRoom();
+      showToast('Removed from squad');
+      return;
+    }
+
     state.members = members;
     state.hasPendingWrites = hasPendingWrites;
+    state.leaderUid = resolveLeaderUid();
     updateSyncIndicator();
     renderSquadList();
     renderSquadMap();
@@ -852,6 +928,8 @@ function leaveSquadRoom() {
   stopTimers();
   state.unsubscribe?.();
   state.unsubscribe = null;
+  state.unsubscribeMeta?.();
+  state.unsubscribeMeta = null;
   closeRadarOverlay();
   setViewMode('roster');
   for (const marker of state.mapMarkers.values()) {
@@ -863,6 +941,9 @@ function leaveSquadRoom() {
     state.map = null;
   }
   state.mapHasAutoFit = false;
+  state.roomLeaderUid = null;
+  state.leaderUid = null;
+  state.hasSeenSelfInSquad = false;
   clearSession();
   state.members = [];
   state.lastPingTs = null;
@@ -885,8 +966,9 @@ function bindEvents() {
       uid: generateUid(),
       name: nickname,
       code,
-      status: 'Mainstage'
-    });
+      status: 'Mainstage',
+      joinedAt: Date.now()
+    }, { isCreator: true });
     showToast(`Squad ${code} created`);
   });
 
@@ -907,7 +989,8 @@ function bindEvents() {
       uid: generateUid(),
       name: nickname,
       code,
-      status: 'Mainstage'
+      status: 'Mainstage',
+      joinedAt: Date.now()
     });
     showToast(`Joined squad ${code}`);
   });
@@ -931,6 +1014,7 @@ function bindEvents() {
   });
 
   els.btnLeaveSquad.addEventListener('click', () => {
+    state.isLeavingVoluntarily = true;
     leaveSquadRoom();
     showToast('Left squad');
   });
@@ -952,9 +1036,36 @@ function bindEvents() {
     performPing({ silent: false, showSyncToast: true });
   });
 
-  els.squadList.addEventListener('click', (ev) => {
+  els.squadList.addEventListener('click', async (ev) => {
+    const removeBtn = ev.target.closest('button[data-remove-uid]');
+    if (removeBtn) {
+      ev.stopPropagation();
+      const targetUid = removeBtn.dataset.removeUid;
+      if (!targetUid || !state.session?.code) return;
+      const target = state.members.find((m) => m.uid === targetUid);
+      const targetName = target?.name || 'member';
+      if (state.activeTargetUid === targetUid) {
+        closeRadarOverlay();
+      }
+      const res = await removeSquadMember(state.session.code, targetUid);
+      if (res?.ok !== false) {
+        showToast(`Removed ${targetName}`);
+      } else {
+        showToast('Could not remove member');
+      }
+      return;
+    }
+
     const card = ev.target.closest('.member-card[data-uid]');
     if (!card) return;
+    openRadarOverlay(card.dataset.uid);
+  });
+
+  els.squadList.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const card = ev.target.closest('.member-card[data-uid]');
+    if (!card || ev.target !== card) return;
+    ev.preventDefault();
     openRadarOverlay(card.dataset.uid);
   });
 
