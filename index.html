@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0A0A0A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="UNLOST">
+  <title>UNLOST</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="smoke-arc arc-top"></div>
+    <div class="smoke-arc arc-right"></div>
+    <div class="smoke-arc arc-bottom"></div>
+    <div class="ambient-noise"></div>
+  </div>
+
+  <!-- Lobby / Zero-Login Squad Room -->
+  <main id="lobby-view" class="lobby-shell">
+    <section class="glass-surface lobby-card" aria-labelledby="lobby-heading">
+      <div class="lobby-brand">
+        <h1 id="lobby-heading" class="wordmark-wrap" aria-label="UNLOST">
+          <svg class="brand-logo brand-logo-lg" viewBox="0 0 260 64" aria-hidden="true">
+            <ellipse cx="130" cy="32" rx="122" ry="18" transform="rotate(-6 130 32)" fill="none" stroke="#F2F2F2" stroke-width="2" opacity="0.82"/>
+            <g transform="translate(0, 32.5) skewX(-12) translate(0, -32.5)" fill="none" stroke="#F2F2F2" stroke-width="3.6" stroke-linecap="square" stroke-linejoin="round">
+              <path d="M28 22 V36 Q28 43 35 43 H47 Q54 43 54 36 V22"/>
+              <path d="M64 43 V22 L88 43 V22" stroke-linejoin="bevel"/>
+              <path d="M99 22 V43 H121"/>
+              <path d="M195 25 Q195 22 190 22 H175 Q170 22 170 26.5 V28 Q170 32.5 175 32.5 H189 Q194 32.5 194 37 V38.5 Q194 43 189 43 H173 Q168 43 168 40"/>
+              <path d="M204 22 H232 M218 22 V43"/>
+            </g>
+            <polygon points="143,11 145.6,26.8 152.5,23 148.7,29.9 163,32.5 148.7,35.1 152.5,42 145.6,38.2 143,54 140.4,38.2 133.5,42 137.3,35.1 123,32.5 137.3,29.9 133.5,23 140.4,26.8" fill="#F2F2F2"/>
+          </svg>
+          <span class="sr-only">UNLOST</span>
+        </h1>
+        <span id="lobby-mode-badge" class="mode-badge">LOCAL DEMO</span>
+      </div>
+
+      <p class="lobby-subtitle">Crowd-grade squad radar. Zero accounts, offline-queued pings.</p>
+
+      <div class="field-group">
+        <label class="field-label" for="input-nickname">YOUR NICKNAME</label>
+        <input id="input-nickname" class="glass-input" type="text" maxlength="18" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Alex">
+      </div>
+
+      <button type="button" id="btn-create-squad" class="btn-primary btn-full">
+        <span>Create Squad</span>
+      </button>
+
+      <div class="lobby-divider" role="separator">
+        <span>OR JOIN EXISTING</span>
+      </div>
+
+      <div class="join-row">
+        <label class="sr-only" for="input-squad-code">Squad code</label>
+        <input id="input-squad-code" class="glass-input code-input" type="text" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="TML7X9">
+        <button type="button" id="btn-join-squad" class="btn-glass">
+          <span>Join Squad</span>
+        </button>
+      </div>
+
+      <p id="lobby-error" class="lobby-error" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <!-- Main Squad View -->
+  <div id="squad-view" class="app-shell" hidden>
+    <header class="topbar glass-surface">
+      <div class="topbar-left">
+        <span class="wordmark-wrap" aria-label="UNLOST">
+          <svg class="brand-logo brand-logo-sm" viewBox="0 0 260 64" aria-hidden="true">
+            <ellipse cx="130" cy="32" rx="122" ry="18" transform="rotate(-6 130 32)" fill="none" stroke="#F2F2F2" stroke-width="2" opacity="0.82"/>
+            <g transform="translate(0, 32.5) skewX(-12) translate(0, -32.5)" fill="none" stroke="#F2F2F2" stroke-width="3.6" stroke-linecap="square" stroke-linejoin="round">
+              <path d="M28 22 V36 Q28 43 35 43 H47 Q54 43 54 36 V22"/>
+              <path d="M64 43 V22 L88 43 V22" stroke-linejoin="bevel"/>
+              <path d="M99 22 V43 H121"/>
+              <path d="M195 25 Q195 22 190 22 H175 Q170 22 170 26.5 V28 Q170 32.5 175 32.5 H189 Q194 32.5 194 37 V38.5 Q194 43 189 43 H173 Q168 43 168 40"/>
+              <path d="M204 22 H232 M218 22 V43"/>
+            </g>
+            <polygon points="143,11 145.6,26.8 152.5,23 148.7,29.9 163,32.5 148.7,35.1 152.5,42 145.6,38.2 143,54 140.4,38.2 133.5,42 137.3,35.1 123,32.5 137.3,29.9 133.5,23 140.4,26.8" fill="#F2F2F2"/>
+          </svg>
+          <span class="sr-only">UNLOST</span>
+        </span>
+
+        <button type="button" id="btn-copy-code" class="code-pill" aria-label="Copy squad code">
+          <span id="header-squad-code" class="code-pill-text">------</span>
+          <svg class="icon-copy" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.75" stroke="currentColor" stroke-width="1.35"/>
+            <path d="M10.5 3.5V3C10.5 2.17 9.83 1.5 9 1.5H3C2.17 1.5 1.5 2.17 1.5 3V9C1.5 9.83 2.17 10.5 3 10.5H3.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <div id="sync-pill" class="sync-pill" aria-live="polite">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="sync-label">LIVE</span>
+        </div>
+        <button type="button" id="btn-leave-squad" class="icon-btn" aria-label="Leave squad" title="Leave squad">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M8 4H5.2C4.54 4 4 4.54 4 5.2V14.8C4 15.46 4.54 16 5.2 16H8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M12.5 6.5L16 10L12.5 13.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M15.5 10H8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="squad-main">
+      <!-- Quick Stage / Status Bar -->
+      <section class="status-section" aria-label="Quick stage or status">
+        <div id="status-rail" class="status-rail" role="radiogroup" aria-label="Your current stage or status">
+          <button type="button" class="status-chip" data-status="Mainstage" role="radio" aria-checked="false">Mainstage</button>
+          <button type="button" class="status-chip" data-status="Freedom" role="radio" aria-checked="false">Freedom</button>
+          <button type="button" class="status-chip" data-status="CORE" role="radio" aria-checked="false">CORE</button>
+          <button type="button" class="status-chip" data-status="Crystal Garden" role="radio" aria-checked="false">Crystal Garden</button>
+          <button type="button" class="status-chip" data-status="Codex" role="radio" aria-checked="false">Codex</button>
+          <button type="button" class="status-chip" data-status="Papillon" role="radio" aria-checked="false">Papillon</button>
+          <button type="button" class="status-chip" data-status="Moosebar" role="radio" aria-checked="false">Moosebar</button>
+          <button type="button" class="status-chip" data-status="Water" role="radio" aria-checked="false">Water</button>
+          <button type="button" class="status-chip" data-status="Meet at Exit" role="radio" aria-checked="false">Meet at Exit</button>
+          <button type="button" class="status-chip is-lost-chip" data-status="Lost" role="radio" aria-checked="false">Lost</button>
+        </div>
+      </section>
+
+      <!-- Squad Cards -->
+      <section class="squad-section" aria-labelledby="squad-heading">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 id="squad-heading" class="section-label">SQUAD</h2>
+            <span id="squad-count" class="section-meta">0 ACTIVE</span>
+          </div>
+          <span id="squad-mode-pill" class="section-mode">DEMO</span>
+        </div>
+
+        <div class="view-toggle" role="tablist" aria-label="Squad view mode">
+          <button type="button" id="btn-view-roster" class="view-toggle-btn is-active" role="tab" aria-selected="true" aria-controls="squad-list">ROSTER</button>
+          <button type="button" id="btn-view-map" class="view-toggle-btn" role="tab" aria-selected="false" aria-controls="squad-map-wrap">MAP</button>
+        </div>
+
+        <div id="squad-list" class="squad-list" aria-live="polite"></div>
+        <div id="squad-map-wrap" class="squad-map-wrap" hidden>
+          <div id="squad-map"></div>
+          <div id="map-nearby-bar" class="map-nearby-bar" hidden></div>
+          <button type="button" id="btn-map-center" class="btn-glass map-center-btn">RECENTER</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Bottom Action Dock -->
+    <div class="action-dock-wrap">
+      <div class="action-dock glass-sheet">
+        <div class="dock-meta-row">
+          <span id="dock-meta" class="dock-meta">Auto-ping 30s</span>
+          <span id="dock-gps" class="dock-gps">GPS ready</span>
+        </div>
+        <button type="button" id="btn-ping-spot" class="btn-primary btn-ping">
+          <span class="ping-pulse" aria-hidden="true"></span>
+          <span id="ping-btn-label">PING MY SPOT</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Compass Lock-On Overlay -->
+  <div id="compass-overlay" class="compass-overlay" role="dialog" aria-modal="true" aria-labelledby="radar-name" hidden>
+    <div class="compass-backdrop" aria-hidden="true"></div>
+    <div class="compass-content">
+      <header class="radar-header">
+        <div class="radar-identity">
+          <div class="radar-title-row">
+            <h2 id="radar-name" class="radar-name">Member</h2>
+            <span id="radar-status" class="member-status-pill">Mainstage</span>
+          </div>
+          <div class="radar-sub-row">
+            <span id="radar-age">Just now</span>
+            <span aria-hidden="true">·</span>
+            <span id="radar-battery">--%</span>
+          </div>
+        </div>
+        <button type="button" id="btn-close-radar" class="icon-btn glass-surface" aria-label="Close compass radar">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M5.5 5.5L14.5 14.5M14.5 5.5L5.5 14.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="radar-stage">
+        <div id="radar-dial" class="radar-dial-wrap" aria-label="Directional compass radar">
+          <div class="radar-ring-outer"></div>
+          <div class="radar-ring-mid"></div>
+          <div class="radar-ring-inner"></div>
+          <div class="radar-crosshair-v" aria-hidden="true"></div>
+          <div class="radar-crosshair-h" aria-hidden="true"></div>
+
+          <!-- Rotates inversely with device heading so N aligns with North -->
+          <svg id="radar-compass-ring" class="radar-compass-ring" viewBox="0 0 280 280" aria-hidden="true">
+            <g stroke="rgba(255,255,255,0.22)" stroke-width="1.2">
+              <line x1="140" y1="6" x2="140" y2="14" stroke="#FF1A1A" stroke-width="2"/>
+              <line x1="274" y1="140" x2="266" y2="140"/>
+              <line x1="140" y1="274" x2="140" y2="266"/>
+              <line x1="6" y1="140" x2="14" y2="140"/>
+              <line x1="234.7" y1="45.3" x2="229.1" y2="50.9"/>
+              <line x1="234.7" y1="234.7" x2="229.1" y2="229.1"/>
+              <line x1="45.3" y1="234.7" x2="50.9" y2="229.1"/>
+              <line x1="45.3" y1="45.3" x2="50.9" y2="50.9"/>
+            </g>
+            <text x="140" y="29" text-anchor="middle" fill="#FF1A1A" font-size="11" font-weight="800" letter-spacing="1.2">N</text>
+            <text x="253" y="144" text-anchor="middle" fill="rgba(242,242,242,0.55)" font-size="10" font-weight="700">E</text>
+            <text x="140" y="258" text-anchor="middle" fill="rgba(242,242,242,0.55)" font-size="10" font-weight="700">S</text>
+            <text x="27" y="144" text-anchor="middle" fill="rgba(242,242,242,0.55)" font-size="10" font-weight="700">W</text>
+          </svg>
+
+          <!-- Smooth rotating directional arrow pointing toward target -->
+          <div id="radar-arrow" class="radar-arrow-rotator">
+            <svg class="radar-arrow-svg" viewBox="0 0 120 160" aria-hidden="true">
+              <path d="M60 14 L92 114 L60 94 L28 114 Z" fill="#F2F2F2"/>
+              <rect x="57" y="9" width="6" height="6" fill="#FF1A1A"/>
+              <rect x="57" y="91" width="6" height="6" fill="#0A0A0A" stroke="#F2F2F2" stroke-width="1.5"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="radar-readout">
+          <div id="radar-distance" class="radar-distance">-- m</div>
+          <div class="radar-bearing-row">
+            <span id="radar-bearing" class="radar-bearing">-- · ---°</span>
+          </div>
+          <p id="radar-heading-meta" class="radar-heading-meta">Tap Enable Compass for live heading</p>
+        </div>
+      </div>
+
+      <footer class="radar-actions">
+        <button type="button" id="btn-enable-compass" class="btn-primary btn-full">Enable Compass</button>
+        <button type="button" id="btn-radar-refresh" class="btn-glass btn-full">Refresh My GPS</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
