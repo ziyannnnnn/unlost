@@ -4,6 +4,7 @@ import {
 } from './firebase-config.js';
 
 const DEMO_SQUAD_PREFIX = 'unlost_demo_squad_';
+const DEMO_META_PREFIX = 'unlost_demo_meta_';
 const DEMO_QUEUE_KEY = 'unlost_demo_queue_v1';
 
 const FIRESTORE_CDN = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -33,6 +34,10 @@ function writeJson(key, value) {
 
 function demoSquadKey(code) {
   return `${DEMO_SQUAD_PREFIX}${code}`;
+}
+
+function demoMetaKey(code) {
+  return `${DEMO_META_PREFIX}${code}`;
 }
 
 function ensureDemoSquad(code) {
@@ -167,6 +172,129 @@ export function subscribeSquad(code, onUpdate) {
 }
 
 /**
+ * Subscribes to live room metadata (`squads/{code}`) for `leaderUid`.
+ * Returns an unsubscribe function.
+ */
+export function subscribeSquadMeta(code, onMeta) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode) return () => {};
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const emitMeta = () => {
+      const meta = readJson(demoMetaKey(normalizedCode), null);
+      onMeta({ leaderUid: meta?.leaderUid || null });
+    };
+
+    emitMeta();
+
+    const onStorage = (ev) => {
+      if (ev.key === demoMetaKey(normalizedCode)) {
+        emitMeta();
+      }
+    };
+    const onCustom = (ev) => {
+      if (ev.detail?.code === normalizedCode) {
+        emitMeta();
+      }
+    };
+
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('unlost:demo-sync', onCustom);
+
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('unlost:demo-sync', onCustom);
+    };
+  }
+
+  const roomDoc = fsApi.doc(db, 'squads', normalizedCode);
+  return fsApi.onSnapshot(
+    roomDoc,
+    (docSnap) => {
+      const data = docSnap.exists() ? docSnap.data() : null;
+      onMeta({ leaderUid: data?.leaderUid || null });
+    },
+    (err) => {
+      console.warn('Squad room snapshot error:', err);
+    }
+  );
+}
+
+/**
+ * Persists the squad leader UID on `squads/{code}` (or local demo metadata).
+ */
+export async function setSquadLeader(code, leaderUid) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !leaderUid) return;
+
+  const payload = { leaderUid, updatedAt: Date.now() };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    writeJson(demoMetaKey(normalizedCode), payload);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return;
+  }
+
+  const roomDoc = fsApi.doc(db, 'squads', normalizedCode);
+  const writePromise = fsApi.setDoc(roomDoc, payload, { merge: true });
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return;
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+  } catch (err) {
+    console.warn('Set squad leader error:', err);
+  }
+}
+
+/**
+ * Removes a member from `squads/{code}/members/{targetUid}` (or local demo squad).
+ */
+export async function removeSquadMember(code, targetUid) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !targetUid) return { ok: false };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const membersMap = ensureDemoSquad(normalizedCode);
+    delete membersMap[targetUid];
+    writeJson(demoSquadKey(normalizedCode), membersMap);
+
+    const remainingQueue = getDemoQueue().filter(
+      (item) => !(item.code === normalizedCode && item.uid === targetUid)
+    );
+    writeJson(DEMO_QUEUE_KEY, remainingQueue);
+
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', targetUid);
+  const deletePromise = fsApi.deleteDoc(memberDoc);
+
+  if (!navigator.onLine) {
+    deletePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      deletePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Remove member error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
  * Writes a compact ~60-byte ping `{ name, lat, lng, status, battery, ts }`
  * to `squads/{code}/members/{uid}`. Queues offline and auto-syncs on reconnect.
  */
@@ -180,6 +308,9 @@ export async function pingMember(code, uid, payload) {
     battery: Number.isFinite(payload.battery) ? Math.round(payload.battery) : null,
     ts: Number(payload.ts || Date.now())
   };
+  if (Number.isFinite(payload.joinedAt)) {
+    compactPayload.joinedAt = Number(payload.joinedAt);
+  }
 
   if (storeMode === 'demo' || !db || !fsApi) {
     const membersMap = ensureDemoSquad(normalizedCode);
