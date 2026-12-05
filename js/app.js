@@ -9,6 +9,8 @@ import {
 } from './geo.js';
 import {
   initStore,
+  createSquadRoom,
+  checkSquadExists,
   subscribeSquad,
   subscribeSquadMeta,
   setSquadLeader,
@@ -213,6 +215,17 @@ function recordCreatedSquad(code) {
   if (!normalized) return;
   const list = loadCreatedSquads().filter((item) => item !== normalized);
   list.push(normalized);
+  try {
+    localStorage.setItem(CREATED_SQUADS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function removeCreatedSquad(code) {
+  const normalized = String(code || '').trim().toUpperCase();
+  if (!normalized) return;
+  const list = loadCreatedSquads().filter((item) => item !== normalized);
   try {
     localStorage.setItem(CREATED_SQUADS_KEY, JSON.stringify(list));
   } catch {
@@ -1099,7 +1112,7 @@ function enterSquadRoom(session, { isCreator = false } = {}) {
   renderStatusChips();
   updateSyncIndicator();
 
-  if (isOwner) {
+  if (isOwner && !isCreator) {
     setSquadLeader(normalizedSession.code, normalizedSession.uid);
   }
 
@@ -1191,6 +1204,10 @@ async function leaveSquadRoom() {
   els.lobbyView.hidden = false;
   els.inputSquadCode.value = '';
 
+  if (leavingCode) {
+    removeCreatedSquad(leavingCode);
+  }
+
   if (leavingCode && leavingUid) {
     await leaveSquadMember(leavingCode, leavingUid);
   }
@@ -1207,9 +1224,16 @@ function bindEvents() {
     els.btnCreateSquad.disabled = true;
     try {
       await initStore();
-      const code = generateSquadCode();
+      const deviceUid = getDeviceUid();
+      let code = generateSquadCode();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const check = await checkSquadExists(code);
+        if (!check.exists) break;
+        code = generateSquadCode();
+      }
+      await createSquadRoom(code, deviceUid);
       enterSquadRoom({
-        uid: getDeviceUid(),
+        uid: deviceUid,
         name: nickname,
         code,
         status: 'Mainstage',
@@ -1238,6 +1262,21 @@ function bindEvents() {
     els.btnJoinSquad.disabled = true;
     try {
       await initStore();
+      const roomCheck = await checkSquadExists(code);
+      if (roomCheck.offline) {
+        showLobbyError('Offline — cannot verify squad code.');
+        return;
+      }
+      if (roomCheck.error) {
+        showLobbyError('Network slow — could not verify squad code.');
+        return;
+      }
+      if (!roomCheck.exists) {
+        showLobbyError('Squad not found. Check the 6-character code.');
+        els.inputSquadCode?.focus();
+        return;
+      }
+
       const normalizedNick = nickname.toLowerCase();
       const deviceUid = getDeviceUid();
       const existingMembers = await fetchSquadMembersOnce(code);

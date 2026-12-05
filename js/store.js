@@ -251,6 +251,75 @@ export function subscribeSquadMeta(code, onMeta) {
 }
 
 /**
+ * Creates `squads/{code}` explicitly with `{ leaderUid, createdAt, updatedAt }`
+ * (or initializes local demo room metadata and squad map).
+ */
+export async function createSquadRoom(code, leaderUid) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !leaderUid) return { ok: false };
+
+  const now = Date.now();
+  const payload = { leaderUid, createdAt: now, updatedAt: now };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    writeJson(demoMetaKey(normalizedCode), payload);
+    ensureDemoSquad(normalizedCode);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const roomDoc = fsApi.doc(db, 'squads', normalizedCode);
+  const writePromise = fsApi.setDoc(roomDoc, payload, { merge: true });
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 4000))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Create squad room error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Checks whether `squads/{code}` explicitly exists.
+ */
+export async function checkSquadExists(code) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode) return { exists: false };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    return { exists: Boolean(readJson(demoMetaKey(normalizedCode), null)) };
+  }
+
+  if (!navigator.onLine) {
+    return { exists: false, offline: true };
+  }
+
+  const TIMEOUT = Symbol('timeout');
+  try {
+    const docSnap = await Promise.race([
+      fsApi.getDoc(fsApi.doc(db, 'squads', normalizedCode)),
+      new Promise((resolve) => setTimeout(() => resolve(TIMEOUT), 4000))
+    ]);
+    if (docSnap === TIMEOUT) {
+      return { exists: false, error: true };
+    }
+    return { exists: Boolean(docSnap && docSnap.exists()) };
+  } catch (err) {
+    console.warn('Check squad exists error:', err);
+    return { exists: false, error: true };
+  }
+}
+
+/**
  * Persists the squad leader UID on `squads/{code}` (or local demo metadata).
  */
 export async function setSquadLeader(code, leaderUid) {
