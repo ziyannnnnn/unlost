@@ -225,6 +225,7 @@ function showToast(message) {
 }
 
 function showLobbyError(msg) {
+  if (!els.lobbyError) return;
   if (!msg) {
     els.lobbyError.hidden = true;
     els.lobbyError.textContent = '';
@@ -313,9 +314,10 @@ function acquirePosition() {
 
 function updateSyncIndicator() {
   const offline = !navigator.onLine;
-  els.syncPill.classList.toggle('is-offline', offline);
-  els.syncPill.classList.toggle('is-queued', !offline && state.hasPendingWrites);
+  els.syncPill?.classList.toggle('is-offline', offline);
+  els.syncPill?.classList.toggle('is-queued', !offline && state.hasPendingWrites);
 
+  if (!els.syncLabel) return;
   if (offline) {
     els.syncLabel.textContent = 'OFFLINE';
   } else if (state.hasPendingWrites) {
@@ -512,7 +514,10 @@ function createMemberCard(member, index = 0) {
 
 function renderSquadList() {
   const sorted = [...state.members].sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  els.squadCount.textContent = `${sorted.length} ACTIVE`;
+  if (els.squadCount) {
+    els.squadCount.textContent = `${sorted.length} ACTIVE`;
+  }
+  if (!els.squadList) return;
 
   els.squadList.innerHTML = '';
   if (sorted.length === 0) {
@@ -767,7 +772,7 @@ function getActiveTarget() {
 
 function renderRadarGeometry() {
   const target = getActiveTarget();
-  if (!target || els.compassOverlay.hidden) return;
+  if (!target || !els.compassOverlay || els.compassOverlay.hidden) return;
 
   if (state.myCoords && Number.isFinite(target.lat) && Number.isFinite(target.lng)) {
     const dist = haversineDistance(state.myCoords.lat, state.myCoords.lng, target.lat, target.lng);
@@ -777,17 +782,18 @@ function renderRadarGeometry() {
     state.arrowVisualAngle = unwrapAngle(state.arrowVisualAngle, relAngle);
     state.ringVisualAngle = unwrapAngle(state.ringVisualAngle, -state.deviceHeading);
 
-    els.radarDistance.textContent = formatDistance(dist);
-    els.radarBearing.textContent = `${cardinalDirection(bearing)} · ${String(Math.round(bearing)).padStart(3, '0')}°`;
-    els.radarArrow.style.transform = `rotate(${state.arrowVisualAngle.toFixed(1)}deg)`;
-    els.radarCompassRing.style.transform = `rotate(${state.ringVisualAngle.toFixed(1)}deg)`;
+    if (els.radarDistance) els.radarDistance.textContent = formatDistance(dist);
+    if (els.radarBearing) els.radarBearing.textContent = `${cardinalDirection(bearing)} · ${String(Math.round(bearing)).padStart(3, '0')}°`;
+    if (els.radarArrow) els.radarArrow.style.transform = `rotate(${state.arrowVisualAngle.toFixed(1)}deg)`;
+    if (els.radarCompassRing) els.radarCompassRing.style.transform = `rotate(${state.ringVisualAngle.toFixed(1)}deg)`;
   } else {
-    els.radarDistance.textContent = '-- m';
-    els.radarBearing.textContent = 'WAITING FOR GPS';
+    if (els.radarDistance) els.radarDistance.textContent = '-- m';
+    if (els.radarBearing) els.radarBearing.textContent = 'WAITING FOR GPS';
   }
 }
 
 function updateCompassControls() {
+  if (!els.btnEnableCompass || !els.radarHeadingMeta) return;
   if (state.compassState === 'active') {
     els.btnEnableCompass.textContent = 'Compass Active';
     els.btnEnableCompass.disabled = true;
@@ -820,11 +826,13 @@ function renderRadarOverlay() {
     return;
   }
 
-  els.radarName.textContent = target.name || 'Squad Member';
-  els.radarStatus.textContent = target.status || 'Mainstage';
-  els.radarStatus.classList.toggle('is-lost', target.status === 'Lost');
-  els.radarAge.textContent = formatAge(target.ts);
-  els.radarBattery.textContent = Number.isFinite(target.battery) ? `${target.battery}% battery` : 'Battery --%';
+  if (els.radarName) els.radarName.textContent = target.name || 'Squad Member';
+  if (els.radarStatus) {
+    els.radarStatus.textContent = target.status || 'Mainstage';
+    els.radarStatus.classList.toggle('is-lost', target.status === 'Lost');
+  }
+  if (els.radarAge) els.radarAge.textContent = formatAge(target.ts);
+  if (els.radarBattery) els.radarBattery.textContent = Number.isFinite(target.battery) ? `${target.battery}% battery` : 'Battery --%';
 
   renderRadarGeometry();
   updateCompassControls();
@@ -972,9 +980,9 @@ function enterSquadRoom(session, { isCreator = false } = {}) {
   state.roomLeaderUid = isOwner ? normalizedSession.uid : null;
   state.leaderUid = resolveLeaderUid();
 
-  els.lobbyView.hidden = true;
-  els.squadView.hidden = false;
-  els.headerSquadCode.textContent = normalizedSession.code;
+  if (els.lobbyView) els.lobbyView.hidden = true;
+  if (els.squadView) els.squadView.hidden = false;
+  if (els.headerSquadCode) els.headerSquadCode.textContent = normalizedSession.code;
 
   renderStatusChips();
   updateSyncIndicator();
@@ -1076,40 +1084,47 @@ async function leaveSquadRoom() {
 }
 
 function bindEvents() {
-  els.btnCreateSquad.addEventListener('click', () => {
-    const nickname = els.inputNickname.value.trim();
+  els.btnCreateSquad?.addEventListener('click', async () => {
+    const nickname = els.inputNickname?.value.trim() || '';
     if (!nickname) {
       showLobbyError('Enter your nickname first.');
-      els.inputNickname.focus();
+      els.inputNickname?.focus();
       return;
     }
-    const code = generateSquadCode();
-    enterSquadRoom({
-      uid: getDeviceUid(),
-      name: nickname,
-      code,
-      status: 'Mainstage',
-      joinedAt: Date.now()
-    }, { isCreator: true });
-    showToast(`Squad ${code} created`);
+    els.btnCreateSquad.disabled = true;
+    try {
+      await initStore();
+      const code = generateSquadCode();
+      enterSquadRoom({
+        uid: getDeviceUid(),
+        name: nickname,
+        code,
+        status: 'Mainstage',
+        joinedAt: Date.now()
+      }, { isCreator: true });
+      showToast(`Squad ${code} created`);
+    } finally {
+      els.btnCreateSquad.disabled = false;
+    }
   });
 
-  els.btnJoinSquad.addEventListener('click', async () => {
-    const nickname = els.inputNickname.value.trim();
-    const code = els.inputSquadCode.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  els.btnJoinSquad?.addEventListener('click', async () => {
+    const nickname = els.inputNickname?.value.trim() || '';
+    const code = (els.inputSquadCode?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!nickname) {
       showLobbyError('Enter your nickname first.');
-      els.inputNickname.focus();
+      els.inputNickname?.focus();
       return;
     }
     if (code.length !== 6) {
       showLobbyError('Enter a valid 6-character squad code.');
-      els.inputSquadCode.focus();
+      els.inputSquadCode?.focus();
       return;
     }
 
     els.btnJoinSquad.disabled = true;
     try {
+      await initStore();
       const normalizedNick = nickname.toLowerCase();
       const deviceUid = getDeviceUid();
       const existingMembers = await fetchSquadMembersOnce(code);
@@ -1119,7 +1134,7 @@ function bindEvents() {
       if (duplicate) {
         showLobbyError('Nickname already in use in this squad');
         showToast('Nickname already in use in this squad');
-        els.inputNickname.focus();
+        els.inputNickname?.focus();
         return;
       }
 
@@ -1136,14 +1151,14 @@ function bindEvents() {
     }
   });
 
-  els.inputSquadCode.addEventListener('input', () => {
+  els.inputSquadCode?.addEventListener('input', () => {
     els.inputSquadCode.value = els.inputSquadCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     showLobbyError('');
   });
 
-  els.inputNickname.addEventListener('input', () => showLobbyError(''));
+  els.inputNickname?.addEventListener('input', () => showLobbyError(''));
 
-  els.btnCopyCode.addEventListener('click', async () => {
+  els.btnCopyCode?.addEventListener('click', async () => {
     if (!state.session?.code) return;
     const code = state.session.code;
     try {
@@ -1154,7 +1169,7 @@ function bindEvents() {
     }
   });
 
-  els.btnLeaveSquad.addEventListener('click', async () => {
+  els.btnLeaveSquad?.addEventListener('click', async () => {
     state.isLeavingVoluntarily = true;
     await leaveSquadRoom();
     showToast('Left squad');
@@ -1172,7 +1187,7 @@ function bindEvents() {
     performPing({ silent: false, showSyncToast: true });
   });
 
-  els.squadList.addEventListener('click', async (ev) => {
+  els.squadList?.addEventListener('click', async (ev) => {
     const removeBtn = ev.target.closest('button[data-remove-uid]');
     if (removeBtn) {
       ev.stopPropagation();
@@ -1197,7 +1212,7 @@ function bindEvents() {
     openRadarOverlay(card.dataset.uid);
   });
 
-  els.squadList.addEventListener('keydown', (ev) => {
+  els.squadList?.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' && ev.key !== ' ') return;
     const card = ev.target.closest('.member-card[data-uid]');
     if (!card || ev.target !== card) return;
@@ -1221,17 +1236,17 @@ function bindEvents() {
   els.navBtnStatus?.addEventListener('click', () => {
     setStatusPanelOpen(els.floatingStatusPanel?.hidden);
   });
-  els.btnMapCenter.addEventListener('click', () => recenterMap(true));
-  els.mapNearbyBar.addEventListener('click', (ev) => {
+  els.btnMapCenter?.addEventListener('click', () => recenterMap(true));
+  els.mapNearbyBar?.addEventListener('click', (ev) => {
     const btn = ev.target.closest('.map-nearby-btn[data-uid]');
     if (!btn) return;
     openRadarOverlay(btn.dataset.uid);
   });
 
-  els.btnCloseRadar.addEventListener('click', closeRadarOverlay);
+  els.btnCloseRadar?.addEventListener('click', closeRadarOverlay);
 
   // Must execute directly inside user click handler for iOS Safari DeviceOrientation permission
-  els.btnEnableCompass.addEventListener('click', async () => {
+  els.btnEnableCompass?.addEventListener('click', async () => {
     const status = await compass.start();
     if (status === 'denied') {
       showToast('Compass permission denied');
@@ -1240,7 +1255,7 @@ function bindEvents() {
     }
   });
 
-  els.btnRadarRefresh.addEventListener('click', async () => {
+  els.btnRadarRefresh?.addEventListener('click', async () => {
     await performPing({ silent: false, showSyncToast: true });
     renderRadarOverlay();
   });
@@ -1256,28 +1271,30 @@ function bindEvents() {
     return (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI;
   };
 
-  els.radarDial.addEventListener('pointerdown', (ev) => {
+  els.radarDial?.addEventListener('pointerdown', (ev) => {
     if (state.compassState === 'active') return;
     draggingDial = true;
     lastPointerAngle = getPointerAngle(ev);
     els.radarDial.setPointerCapture?.(ev.pointerId);
   });
 
-  els.radarDial.addEventListener('pointermove', (ev) => {
+  els.radarDial?.addEventListener('pointermove', (ev) => {
     if (!draggingDial) return;
     const nextAngle = getPointerAngle(ev);
     const delta = nextAngle - lastPointerAngle;
     lastPointerAngle = nextAngle;
     state.deviceHeading = ((state.deviceHeading - delta) % 360 + 360) % 360;
-    els.radarHeadingMeta.textContent = `Simulated heading ${Math.round(state.deviceHeading)}°`;
+    if (els.radarHeadingMeta) {
+      els.radarHeadingMeta.textContent = `Simulated heading ${Math.round(state.deviceHeading)}°`;
+    }
     renderRadarGeometry();
   });
 
   const stopDrag = () => {
     draggingDial = false;
   };
-  els.radarDial.addEventListener('pointerup', stopDrag);
-  els.radarDial.addEventListener('pointercancel', stopDrag);
+  els.radarDial?.addEventListener('pointerup', stopDrag);
+  els.radarDial?.addEventListener('pointercancel', stopDrag);
 
   window.addEventListener('online', () => {
     if (state.session?.code) {
@@ -1345,24 +1362,24 @@ async function registerServiceWorker() {
 }
 
 async function boot() {
-  await initStore();
-
   bindEvents();
-  initBatteryMonitor();
-  registerServiceWorker();
 
   const urlParams = new URLSearchParams(window.location.search);
   const queryCode = urlParams.get('squad');
-  if (queryCode) {
+  if (queryCode && els.inputSquadCode) {
     els.inputSquadCode.value = queryCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   }
+
+  await initStore();
+  initBatteryMonitor();
+  registerServiceWorker();
 
   const existing = loadSession();
   if (existing) {
     enterSquadRoom(existing);
   } else {
-    els.lobbyView.hidden = false;
-    els.squadView.hidden = true;
+    if (els.lobbyView) els.lobbyView.hidden = false;
+    if (els.squadView) els.squadView.hidden = true;
   }
 }
 
