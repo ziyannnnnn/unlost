@@ -15,12 +15,14 @@ import {
   setSquadLeader,
   removeSquadMember,
   leaveSquadMember,
+  fetchSquadMembersOnce,
   pingMember,
   flushDemoQueue,
   getStoreMode
 } from './store.js';
 
 const SESSION_KEY = 'unlost_session_v1';
+const DEVICE_UID_KEY = 'unlost_device_uid_v1';
 const CREATED_SQUADS_KEY = 'unlost_created_squads_v1';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const AUTO_PING_MS = 600_000;
@@ -135,6 +137,18 @@ function generateUid() {
     return crypto.randomUUID().slice(0, 12);
   }
   return `u_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+function getDeviceUid() {
+  try {
+    const existing = localStorage.getItem(DEVICE_UID_KEY);
+    if (existing) return existing;
+    const created = generateUid();
+    localStorage.setItem(DEVICE_UID_KEY, created);
+    return created;
+  } catch {
+    return generateUid();
+  }
 }
 
 function generateSquadCode() {
@@ -999,7 +1013,7 @@ function bindEvents() {
     }
     const code = generateSquadCode();
     enterSquadRoom({
-      uid: generateUid(),
+      uid: getDeviceUid(),
       name: nickname,
       code,
       status: 'Mainstage',
@@ -1008,7 +1022,7 @@ function bindEvents() {
     showToast(`Squad ${code} created`);
   });
 
-  els.btnJoinSquad.addEventListener('click', () => {
+  els.btnJoinSquad.addEventListener('click', async () => {
     const nickname = els.inputNickname.value.trim();
     const code = els.inputSquadCode.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!nickname) {
@@ -1021,14 +1035,33 @@ function bindEvents() {
       els.inputSquadCode.focus();
       return;
     }
-    enterSquadRoom({
-      uid: generateUid(),
-      name: nickname,
-      code,
-      status: 'Mainstage',
-      joinedAt: Date.now()
-    });
-    showToast(`Joined squad ${code}`);
+
+    els.btnJoinSquad.disabled = true;
+    try {
+      const normalizedNick = nickname.toLowerCase();
+      const deviceUid = getDeviceUid();
+      const existingMembers = await fetchSquadMembersOnce(code);
+      const duplicate = existingMembers.some(
+        (m) => m.uid !== deviceUid && (m.name || '').trim().toLowerCase() === normalizedNick
+      );
+      if (duplicate) {
+        showLobbyError('Nickname already in use in this squad');
+        showToast('Nickname already in use in this squad');
+        els.inputNickname.focus();
+        return;
+      }
+
+      enterSquadRoom({
+        uid: deviceUid,
+        name: nickname,
+        code,
+        status: 'Mainstage',
+        joinedAt: Date.now()
+      });
+      showToast(`Joined squad ${code}`);
+    } finally {
+      els.btnJoinSquad.disabled = false;
+    }
   });
 
   els.inputSquadCode.addEventListener('input', () => {

@@ -172,6 +172,36 @@ export function subscribeSquad(code, onUpdate) {
 }
 
 /**
+ * Fetches the current member list (`{ uid, ...data }`) once for `squads/{code}/members`.
+ */
+export async function fetchSquadMembersOnce(code) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode) return [];
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const existing = readJson(demoSquadKey(normalizedCode), null);
+    return existing && typeof existing === 'object' ? Object.values(existing) : [];
+  }
+
+  try {
+    const membersRef = fsApi.collection(db, 'squads', normalizedCode, 'members');
+    const snap = await Promise.race([
+      fsApi.getDocs(membersRef),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+    ]);
+    if (!snap) return [];
+    const members = [];
+    snap.forEach((docSnap) => {
+      members.push({ uid: docSnap.id, ...docSnap.data() });
+    });
+    return members;
+  } catch (err) {
+    console.warn('Fetch squad members error:', err);
+    return [];
+  }
+}
+
+/**
  * Subscribes to live room metadata (`squads/{code}`) for `leaderUid`.
  * Returns an unsubscribe function.
  */
