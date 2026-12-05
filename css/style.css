@@ -794,8 +794,34 @@ input:focus-visible,
 .member-right-meta {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.member-nudge-btn {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 0;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  transition: transform 110ms var(--ease-enter), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.member-nudge-btn:hover {
+  background: var(--primary-fill);
+  border-color: var(--primary-fill);
+  color: var(--primary-ink);
+}
+
+.member-nudge-btn:active {
+  transform: scale(0.97);
 }
 
 .battery-pill {
@@ -1255,6 +1281,21 @@ input:focus-visible,
   flex-shrink: 0;
 }
 
+.radar-nudge-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.radar-nudge-row .btn-glass {
+  min-height: 48px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+}
+
 /* Toast */
 .toast {
   position: fixed;
@@ -1460,6 +1501,7 @@ input:focus-visible,
   .status-chip,
   .member-card,
   .member-remove-btn,
+  .member-nudge-btn,
   .floating-nav-home,
   .floating-nav-btn,
   .floating-nav-ping,

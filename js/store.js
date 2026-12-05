@@ -396,8 +396,8 @@ export async function pingMember(code, uid, payload) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   const compactPayload = {
     name: String(payload.name || 'Anon').slice(0, 18),
-    lat: Number(payload.lat.toFixed(6)),
-    lng: Number(payload.lng.toFixed(6)),
+    lat: Number.isFinite(payload.lat) ? Number(payload.lat.toFixed(6)) : null,
+    lng: Number.isFinite(payload.lng) ? Number(payload.lng.toFixed(6)) : null,
     status: String(payload.status || 'Mainstage'),
     battery: Number.isFinite(payload.battery) ? Math.round(payload.battery) : null,
     ts: Number(payload.ts || Date.now())
@@ -408,7 +408,7 @@ export async function pingMember(code, uid, payload) {
 
   if (storeMode === 'demo' || !db || !fsApi) {
     const membersMap = ensureDemoSquad(normalizedCode);
-    membersMap[uid] = { uid, ...compactPayload };
+    membersMap[uid] = { ...(membersMap[uid] || {}), uid, ...compactPayload };
     writeJson(demoSquadKey(normalizedCode), membersMap);
 
     let queued = false;
@@ -442,6 +442,48 @@ export async function pingMember(code, uid, payload) {
     return { queued: false };
   } catch {
     return { queued: true };
+  }
+}
+
+/**
+ * Asks a squadmate to ping their spot by merging `{ pingRequest: { from, ts } }`
+ * onto `squads/{code}/members/{targetUid}` (or local demo squad).
+ */
+export async function requestMemberPing(code, targetUid, fromName) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !targetUid) return { ok: false };
+
+  const pingRequest = {
+    from: String(fromName || 'Squadmate').slice(0, 18),
+    ts: Date.now()
+  };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const membersMap = ensureDemoSquad(normalizedCode);
+    if (!membersMap[targetUid]) return { ok: false };
+    membersMap[targetUid] = { ...membersMap[targetUid], pingRequest };
+    writeJson(demoSquadKey(normalizedCode), membersMap);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', targetUid);
+  const writePromise = fsApi.setDoc(memberDoc, { pingRequest }, { merge: true });
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Request ping error:', err);
+    return { ok: false, error: err };
   }
 }
 

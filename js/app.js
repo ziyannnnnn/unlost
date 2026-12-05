@@ -16,10 +16,13 @@ import {
   leaveSquadMember,
   fetchSquadMembersOnce,
   pingMember,
+  requestMemberPing,
   flushDemoQueue
 } from './store.js';
 
 const SESSION_KEY = 'unlost_session_v1';
+const LAST_PING_REQ_KEY = 'unlost_last_ping_req_v1';
+const PING_REQUEST_WINDOW_MS = 180_000;
 const DEVICE_UID_KEY = 'unlost_device_uid_v1';
 const CREATED_SQUADS_KEY = 'unlost_created_squads_v1';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -70,7 +73,8 @@ const state = {
   knownMemberSnapshots: new Map(),
   newlyAddedUids: new Set(),
   updatedMemberUids: new Set(),
-  pingRingTimer: null
+  pingRingTimer: null,
+  audioCtx: null
 };
 
 const els = {
@@ -117,6 +121,8 @@ const els = {
   radarHeadingMeta: document.getElementById('radar-heading-meta'),
   btnEnableCompass: document.getElementById('btn-enable-compass'),
   btnRadarRefresh: document.getElementById('btn-radar-refresh'),
+  btnRadarRequestPing: document.getElementById('btn-radar-request-ping'),
+  btnRadarShareNudge: document.getElementById('btn-radar-share-nudge'),
 
   toast: document.getElementById('toast')
 };
@@ -222,6 +228,104 @@ function showToast(message) {
   state.toastTimer = setTimeout(() => {
     els.toast.hidden = true;
   }, 2600);
+}
+
+function buildInviteUrl(code) {
+  const origin = window.location.origin;
+  if (!code || !origin || origin === 'null') return code || '';
+  return `${origin}${window.location.pathname}?squad=${encodeURIComponent(code)}`;
+}
+
+function unlockAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  try {
+    if (!state.audioCtx) state.audioCtx = new Ctx();
+    if (state.audioCtx.state === 'suspended') {
+      state.audioCtx.resume().catch(() => {});
+    }
+  } catch {
+    state.audioCtx = null;
+  }
+}
+
+function playRadarAlertTone() {
+  const ctx = state.audioCtx;
+  if (!ctx || ctx.state !== 'running') return;
+  const start = ctx.currentTime + 0.02;
+  const notes = [
+    { freq: 1318.5, at: 0 },
+    { freq: 987.8, at: 0.18 },
+    { freq: 1318.5, at: 0.42 },
+    { freq: 987.8, at: 0.6 }
+  ];
+  for (const { freq, at } of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, start + at);
+    gain.gain.setValueAtTime(0.0001, start + at);
+    gain.gain.exponentialRampToValueAtTime(0.18, start + at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + at + 0.16);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(start + at);
+    osc.stop(start + at + 0.18);
+  }
+}
+
+function loadLastHandledPingRequestTs() {
+  const raw = Number(localStorage.getItem(LAST_PING_REQ_KEY));
+  return Number.isFinite(raw) ? raw : 0;
+}
+
+function saveLastHandledPingRequestTs(ts) {
+  try {
+    localStorage.setItem(LAST_PING_REQ_KEY, String(ts));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function handleIncomingPingRequest(members) {
+  const self = members.find((m) => m.uid === state.session?.uid);
+  const req = self?.pingRequest;
+  if (!req || !Number.isFinite(req.ts)) return;
+  if (req.ts <= loadLastHandledPingRequestTs()) return;
+  if (Date.now() - req.ts >= PING_REQUEST_WINDOW_MS) return;
+
+  saveLastHandledPingRequestTs(req.ts);
+  navigator.vibrate?.([300, 150, 300, 150, 500]);
+  playRadarAlertTone();
+  showToast(`${req.from || 'Squadmate'} is looking for you — pinging`);
+  performPing({ silent: true, showSyncToast: false });
+}
+
+async function sendPingRequest(targetUid) {
+  if (!state.session?.code || !targetUid) return;
+  const target = state.members.find((m) => m.uid === targetUid);
+  const targetName = target?.name || 'squadmate';
+  const res = await requestMemberPing(state.session.code, targetUid, state.session.name);
+  showToast(res?.ok === false ? 'Could not send ping request' : `Ping request sent to ${targetName}`);
+}
+
+async function shareNudgeLink() {
+  if (!state.session?.code) return;
+  const inviteUrl = buildInviteUrl(state.session.code);
+  const text = `${state.session.name} is looking for you on UNLOST — open to ping your spot: ${inviteUrl}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'UNLOST', text });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Nudge link copied');
+  } catch {
+    showToast(inviteUrl);
+  }
 }
 
 function showLobbyError(msg) {
@@ -480,6 +584,16 @@ function createMemberCard(member, index = 0) {
     battEl.textContent = '--%';
   }
   rightMeta.appendChild(battEl);
+
+  if (!isSelf) {
+    const nudgeBtn = document.createElement('button');
+    nudgeBtn.type = 'button';
+    nudgeBtn.className = 'member-nudge-btn';
+    nudgeBtn.dataset.requestPingUid = member.uid;
+    nudgeBtn.setAttribute('aria-label', `Request ping from ${member.name || 'member'}`);
+    nudgeBtn.textContent = 'NUDGE';
+    rightMeta.appendChild(nudgeBtn);
+  }
 
   if (canRemove) {
     const removeBtn = document.createElement('button');
@@ -896,11 +1010,9 @@ async function performPing({ silent = false, showSyncToast = true } = {}) {
     const coords = await acquirePosition();
     if (coords) {
       state.myCoords = coords;
-    } else if (!state.myCoords) {
-      return;
     }
 
-    if (!hadCoords && state.map && Number.isFinite(state.myCoords.lat) && Number.isFinite(state.myCoords.lng)) {
+    if (!hadCoords && state.myCoords && state.map && Number.isFinite(state.myCoords.lat) && Number.isFinite(state.myCoords.lng)) {
       state.map.setView([state.myCoords.lat, state.myCoords.lng], 17, { animate: true });
       state.mapHasAutoFit = true;
     }
@@ -908,8 +1020,8 @@ async function performPing({ silent = false, showSyncToast = true } = {}) {
     const now = Date.now();
     const { queued } = await pingMember(state.session.code, state.session.uid, {
       name: state.session.name,
-      lat: state.myCoords.lat,
-      lng: state.myCoords.lng,
+      lat: state.myCoords?.lat ?? null,
+      lng: state.myCoords?.lng ?? null,
       status: state.session.status || 'Mainstage',
       battery: state.batteryLevel,
       ts: now,
@@ -1024,6 +1136,7 @@ function enterSquadRoom(session, { isCreator = false } = {}) {
       nextSnapshots.set(member.uid, { ts: member.ts, status: member.status });
     }
     state.knownMemberSnapshots = nextSnapshots;
+    handleIncomingPingRequest(members);
 
     state.members = members;
     state.hasPendingWrites = hasPendingWrites;
@@ -1158,12 +1271,26 @@ function bindEvents() {
 
   els.inputNickname?.addEventListener('input', () => showLobbyError(''));
 
+  els.inputNickname?.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    const codeLen = (els.inputSquadCode?.value || '').trim().length;
+    (codeLen === 6 ? els.btnJoinSquad : els.btnCreateSquad)?.click();
+  });
+
+  els.inputSquadCode?.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    els.btnJoinSquad?.click();
+  });
+
   els.btnCopyCode?.addEventListener('click', async () => {
     if (!state.session?.code) return;
     const code = state.session.code;
+    const invite = buildInviteUrl(code);
     try {
-      await navigator.clipboard.writeText(code);
-      showToast(`Copied ${code}`);
+      await navigator.clipboard.writeText(invite);
+      showToast(invite === code ? `Copied ${code}` : 'Copied invite link');
     } catch {
       showToast(`Squad code: ${code}`);
     }
@@ -1188,6 +1315,13 @@ function bindEvents() {
   });
 
   els.squadList?.addEventListener('click', async (ev) => {
+    const nudgeBtn = ev.target.closest('button[data-request-ping-uid]');
+    if (nudgeBtn) {
+      ev.stopPropagation();
+      await sendPingRequest(nudgeBtn.dataset.requestPingUid);
+      return;
+    }
+
     const removeBtn = ev.target.closest('button[data-remove-uid]');
     if (removeBtn) {
       ev.stopPropagation();
@@ -1259,6 +1393,17 @@ function bindEvents() {
     await performPing({ silent: false, showSyncToast: true });
     renderRadarOverlay();
   });
+
+  els.btnRadarRequestPing?.addEventListener('click', () => {
+    if (state.activeTargetUid) sendPingRequest(state.activeTargetUid);
+  });
+
+  els.btnRadarShareNudge?.addEventListener('click', () => {
+    shareNudgeLink();
+  });
+
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  document.addEventListener('click', unlockAudio);
 
   // Allow dragging the radar dial to simulate heading on desktop or sensorless devices
   let draggingDial = false;
