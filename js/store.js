@@ -295,6 +295,70 @@ export async function removeSquadMember(code, targetUid) {
 }
 
 /**
+ * Deletes the leaving member from `squads/{code}/members/{uid}` and deletes
+ * the parent room doc `squads/{code}` if no members remain.
+ */
+export async function leaveSquadMember(code, uid) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !uid) return { ok: false };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const membersMap = ensureDemoSquad(normalizedCode);
+    delete membersMap[uid];
+
+    const remainingQueue = getDemoQueue().filter(
+      (item) => !(item.code === normalizedCode && item.uid === uid)
+    );
+    writeJson(DEMO_QUEUE_KEY, remainingQueue);
+
+    if (Object.keys(membersMap).length === 0) {
+      try {
+        localStorage.removeItem(demoSquadKey(normalizedCode));
+        localStorage.removeItem(demoMetaKey(normalizedCode));
+      } catch {
+        // Ignore storage removal errors
+      }
+    } else {
+      writeJson(demoSquadKey(normalizedCode), membersMap);
+    }
+
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', uid);
+  const deleteMemberPromise = fsApi.deleteDoc(memberDoc);
+
+  if (!navigator.onLine) {
+    deleteMemberPromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      deleteMemberPromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+
+    const membersSnap = await Promise.race([
+      fsApi.getDocs(fsApi.collection(db, 'squads', normalizedCode, 'members')),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+    ]);
+
+    if (membersSnap && membersSnap.empty) {
+      await Promise.race([
+        fsApi.deleteDoc(fsApi.doc(db, 'squads', normalizedCode)),
+        new Promise((resolve) => setTimeout(resolve, 2500))
+      ]);
+    }
+    return { ok: true };
+  } catch (err) {
+    console.warn('Leave squad cleanup error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
  * Writes a compact ~60-byte ping `{ name, lat, lng, status, battery, ts }`
  * to `squads/{code}/members/{uid}`. Queues offline and auto-syncs on reconnect.
  */
