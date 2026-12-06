@@ -34,7 +34,8 @@ const LAST_PING_REQ_KEY = 'unlost_last_ping_req_v1';
 const LAST_MSG_TS_KEY = 'unlost_last_msg_ts_v1';
 const IOS_INSTALL_DISMISSED_KEY = 'unlost_ios_install_dismissed_v1';
 const OFFLINE_MAP_KEY = 'unlost_offline_map_v1';
-const TILES_CACHE_NAME = 'unlost-tiles-v1';
+const TILES_CACHE_NAME = 'unlost-tiles-v2';
+const CARTO_API_KEY = 'cb1_5lya_1_00a239efbd245c564c070e86';
 const MAX_DOWNLOAD_TILES = 800;
 const TILE_CONCURRENCY = 4;
 const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd'];
@@ -1464,7 +1465,7 @@ function computeTileUrlsForBounds(bounds, zooms = [15, 16, 17, 18]) {
     for (let x = minX; x <= maxX; x += 1) {
       for (let y = minY; y <= maxY; y += 1) {
         const sub = CARTO_SUBDOMAINS[Math.abs(x + y) % CARTO_SUBDOMAINS.length];
-        urls.push(`https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}${retinaSuffix}.png`);
+        urls.push(`https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}${retinaSuffix}.png?key=${CARTO_API_KEY}`);
         if (urls.length > MAX_DOWNLOAD_TILES) {
           return urls;
         }
@@ -1843,7 +1844,7 @@ function ensureMapInitialized() {
     attributionControl: true
   }).setView(initialCenter, initialZoom);
 
-  window.L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  window.L.tileLayer(`https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
     subdomains: 'abcd',
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors &copy; CARTO'

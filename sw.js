@@ -1,5 +1,5 @@
-const CACHE_NAME = 'unlost-shell-v19';
-const TILES_CACHE_NAME = 'unlost-tiles-v1';
+const CACHE_NAME = 'unlost-shell-v20';
+const TILES_CACHE_NAME = 'unlost-tiles-v2';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -48,7 +48,10 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key.startsWith('unlost-shell-') && key !== CACHE_NAME)
+          .filter((key) =>
+            (key.startsWith('unlost-shell-') && key !== CACHE_NAME)
+            || (key.startsWith('unlost-tiles-') && key !== TILES_CACHE_NAME)
+          )
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -87,7 +90,7 @@ self.addEventListener('fetch', (event) => {
 
       if (!cachedTile && url.hostname.endsWith('.basemaps.cartocdn.com')) {
         for (const sub of ['a', 'b', 'c', 'd']) {
-          const altUrl = `https://${sub}.basemaps.cartocdn.com${url.pathname}`;
+          const altUrl = `https://${sub}.basemaps.cartocdn.com${url.pathname}${url.search}`;
           cachedTile = await tilesCache.match(altUrl);
           if (cachedTile) break;
         }
