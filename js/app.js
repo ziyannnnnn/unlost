@@ -37,7 +37,7 @@ const OFFLINE_MAP_KEY = 'unlost_offline_map_v1';
 const TILES_CACHE_NAME = 'unlost-tiles-v2';
 const CARTO_API_KEY = 'cb1_5lya_1_00a239efbd245c564c070e86';
 const MAX_DOWNLOAD_TILES = 800;
-const TILE_CONCURRENCY = 4;
+const TILE_CONCURRENCY = 2;
 const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd'];
 const PING_REQUEST_WINDOW_MS = 180_000;
 const MSG_WINDOW_MS = 180_000;
@@ -1527,6 +1527,17 @@ async function downloadMapArea() {
     }
   };
 
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const fetchTileWithRetry = async (url) => {
+    try {
+      return await fetch(url, { mode: 'no-cors' });
+    } catch {
+      await sleep(400);
+      return fetch(url, { mode: 'no-cors' });
+    }
+  };
+
   const worker = async () => {
     while (!storageFull) {
       const idx = nextIdx;
@@ -1534,7 +1545,7 @@ async function downloadMapArea() {
       if (idx >= urls.length) break;
       const url = urls[idx];
       try {
-        const res = await fetch(url);
+        const res = await fetchTileWithRetry(url);
         if (!res.ok && res.type !== 'opaque') {
           failed += 1;
         } else {
@@ -1554,6 +1565,9 @@ async function downloadMapArea() {
       } finally {
         completed += 1;
         updateProgressLabel();
+      }
+      if (!storageFull && nextIdx < urls.length) {
+        await sleep(80);
       }
     }
   };
@@ -1846,7 +1860,8 @@ function ensureMapInitialized() {
 
   window.L.tileLayer(`https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
     subdomains: 'abcd',
-    maxZoom: 19,
+    maxNativeZoom: 18,
+    maxZoom: 20,
     attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
   }).addTo(map);
 
