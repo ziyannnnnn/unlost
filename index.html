@@ -88,7 +88,7 @@
           <span class="sr-only">UNLOST</span>
         </span>
 
-        <button type="button" id="btn-copy-code" class="code-pill" aria-label="Copy squad code">
+        <button type="button" id="btn-copy-code" class="code-pill" aria-label="Show squad QR code and invite link">
           <span id="header-squad-code" class="code-pill-text">------</span>
           <svg class="icon-copy" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <rect x="5.5" y="5.5" width="8" height="8" rx="1.75" stroke="currentColor" stroke-width="1.35"/>
@@ -113,6 +113,38 @@
     </header>
 
     <main class="squad-main">
+      <div id="sos-banner" class="sos-banner" role="alert" aria-live="assertive" hidden>
+        <div class="sos-banner-body">
+          <span class="sos-banner-tag">SOS</span>
+          <span id="sos-banner-text" class="sos-banner-text">MEMBER NEEDS HELP</span>
+        </div>
+        <button type="button" id="btn-sos-open-compass" class="sos-compass-btn">COMPASS</button>
+      </div>
+
+      <div id="seeking-banner" class="seeking-banner glass-surface" role="status" aria-live="assertive" hidden>
+        <div class="seeking-banner-body">
+          <span id="seeking-banner-dot" class="member-color-dot" aria-hidden="true"></span>
+          <span id="seeking-banner-text" class="seeking-banner-text">COMING TO YOU · STAY PUT</span>
+        </div>
+        <button type="button" id="btn-dismiss-seeking" class="seeking-dismiss-btn" aria-label="Dismiss alert">DISMISS</button>
+      </div>
+
+      <div id="rally-banner" class="rally-banner glass-surface" role="status" aria-live="polite" hidden>
+        <div class="rally-banner-body">
+          <span class="rally-banner-badge" aria-hidden="true">RALLY</span>
+          <span id="rally-banner-text" class="rally-banner-text">RALLY POINT</span>
+        </div>
+        <div class="rally-banner-actions">
+          <button type="button" id="btn-rally-banner-go" class="rally-go-btn">GO</button>
+          <button type="button" id="btn-dismiss-rally-banner" class="seeking-dismiss-btn" aria-label="Dismiss rally alert">DISMISS</button>
+        </div>
+      </div>
+
+      <div id="msg-banner" class="msg-banner glass-surface" role="status" aria-live="polite" hidden>
+        <span id="msg-banner-text" class="msg-banner-text">SQUADMATE: STAY THERE</span>
+        <button type="button" id="btn-dismiss-msg-banner" class="seeking-dismiss-btn" aria-label="Dismiss quick reply">DISMISS</button>
+      </div>
+
       <!-- Squad Cards -->
       <section class="squad-section" aria-labelledby="squad-heading">
         <div class="section-head">
@@ -120,13 +152,32 @@
             <h2 id="squad-heading" class="section-label">SQUAD</h2>
             <span id="squad-count" class="section-meta">0 ACTIVE</span>
           </div>
+          <button type="button" id="btn-roster-rally" class="section-rally-btn" hidden>GO TO RALLY</button>
         </div>
 
         <div id="squad-list" class="squad-list" aria-live="polite"></div>
         <div id="squad-map-wrap" class="squad-map-wrap" hidden>
           <div id="squad-map"></div>
+          <div class="map-toolbar">
+            <button type="button" id="btn-map-add-pin" class="btn-glass map-tool-btn">+ PIN</button>
+            <button type="button" id="btn-map-center" class="btn-glass map-tool-btn">RECENTER</button>
+            <button type="button" id="btn-map-download" class="btn-glass map-tool-btn map-download-btn">SAVE MAP</button>
+          </div>
+          <div id="map-pin-card" class="map-pin-card" role="region" aria-label="Selected pin details" hidden>
+            <div class="map-pin-card-head">
+              <div class="map-pin-card-meta">
+                <span id="map-pin-card-type" class="map-pin-type-tag">PIN</span>
+                <span id="map-pin-card-label" class="map-pin-card-label">Pin</span>
+              </div>
+              <span id="map-pin-card-dist" class="map-pin-card-dist tabular">-- m</span>
+            </div>
+            <div class="map-pin-card-actions">
+              <button type="button" id="btn-pin-navigate" class="btn-primary map-pin-nav-btn">NAVIGATE</button>
+              <button type="button" id="btn-pin-delete" class="member-remove-btn" hidden>DELETE</button>
+              <button type="button" id="btn-pin-card-close" class="btn-glass map-pin-close-btn" aria-label="Close pin details">CLOSE</button>
+            </div>
+          </div>
           <div id="map-nearby-bar" class="map-nearby-bar" hidden></div>
-          <button type="button" id="btn-map-center" class="btn-glass map-center-btn">RECENTER</button>
         </div>
       </section>
     </main>
@@ -138,17 +189,25 @@
           <span class="floating-status-title">SELECT STATUS</span>
           <button type="button" id="btn-close-status-panel" class="floating-status-close" aria-label="Close status picker">CLOSE</button>
         </div>
-        <div id="floating-status-grid" class="floating-status-grid">
-          <button type="button" class="status-chip" data-status="Mainstage" role="radio" aria-checked="false">Mainstage</button>
-          <button type="button" class="status-chip" data-status="Freedom" role="radio" aria-checked="false">Freedom</button>
-          <button type="button" class="status-chip" data-status="CORE" role="radio" aria-checked="false">CORE</button>
-          <button type="button" class="status-chip" data-status="Crystal Garden" role="radio" aria-checked="false">Crystal Garden</button>
-          <button type="button" class="status-chip" data-status="Codex" role="radio" aria-checked="false">Codex</button>
-          <button type="button" class="status-chip" data-status="Papillon" role="radio" aria-checked="false">Papillon</button>
-          <button type="button" class="status-chip" data-status="Moosebar" role="radio" aria-checked="false">Moosebar</button>
-          <button type="button" class="status-chip" data-status="Water" role="radio" aria-checked="false">Water</button>
-          <button type="button" class="status-chip" data-status="Meet at Exit" role="radio" aria-checked="false">Meet at Exit</button>
-          <button type="button" class="status-chip is-lost-chip" data-status="Lost" role="radio" aria-checked="false">Lost</button>
+        <div id="floating-status-grid" class="floating-status-groups"></div>
+        <div class="status-reply-section">
+          <span class="status-group-label">QUICK REPLY TO ALL</span>
+          <div id="status-quick-reply-grid" class="quick-reply-grid"></div>
+        </div>
+        <div class="floating-status-footer">
+          <button type="button" id="btn-status-pause" class="btn-glass floating-status-pause" role="switch" aria-checked="false">PAUSE SHARING</button>
+          <button type="button" id="btn-status-flare" class="floating-status-flare">SCREEN FLARE</button>
+          <div class="floating-status-aux-row">
+            <button type="button" id="btn-status-rally" class="btn-glass floating-status-aux-btn is-rally" hidden>GO TO RALLY</button>
+            <button type="button" id="btn-status-sms" class="btn-glass floating-status-aux-btn">TEXT MY GPS</button>
+          </div>
+          <div id="end-squad-wrap" class="end-squad-wrap" hidden>
+            <button type="button" id="btn-status-end-squad" class="member-remove-btn btn-full">END SQUAD</button>
+            <div id="end-squad-confirm" class="end-squad-confirm-row" hidden>
+              <button type="button" id="btn-confirm-end-squad" class="btn-danger-solid">DELETE SQUAD DATA</button>
+              <button type="button" id="btn-cancel-end-squad" class="btn-glass end-squad-cancel-btn">CANCEL</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -168,6 +227,46 @@
     </div>
   </div>
 
+  <!-- Shared Pin / Rally Sheet -->
+  <div id="pin-sheet" class="pin-sheet" role="dialog" aria-modal="true" aria-labelledby="pin-sheet-title" hidden>
+    <div id="pin-sheet-backdrop" class="pin-sheet-backdrop" aria-hidden="true"></div>
+    <div class="pin-sheet-card glass-sheet">
+      <div class="pin-sheet-head">
+        <h2 id="pin-sheet-title" class="pin-sheet-title">DROP SHARED PIN</h2>
+        <button type="button" id="btn-close-pin-sheet" class="floating-status-close" aria-label="Close pin sheet">CLOSE</button>
+      </div>
+      <div id="pin-type-grid" class="pin-type-grid" role="radiogroup" aria-label="Pin type">
+        <button type="button" class="status-chip pin-type-chip" data-pin-type="stage" role="radio" aria-checked="false" hidden>Stage</button>
+        <button type="button" class="status-chip pin-type-chip is-active" data-pin-type="spot" role="radio" aria-checked="true">Spot</button>
+        <button type="button" class="status-chip pin-type-chip" data-pin-type="locker" role="radio" aria-checked="false">Locker</button>
+        <button type="button" class="status-chip pin-type-chip" data-pin-type="entrance" role="radio" aria-checked="false">Entrance</button>
+        <button type="button" class="status-chip pin-type-chip" data-pin-type="pickup" role="radio" aria-checked="false">Pickup</button>
+        <button type="button" class="status-chip pin-type-chip" data-pin-type="toilet" role="radio" aria-checked="false">Toilet</button>
+        <button type="button" class="status-chip pin-type-chip" data-pin-type="firstaid" role="radio" aria-checked="false">First Aid</button>
+      </div>
+      <div id="pin-stage-picks" class="pin-stage-picks" hidden>
+        <span class="pin-stage-label">LINK TO STAGE STATUS</span>
+        <div class="pin-stage-grid">
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="Mainstage">Mainstage</button>
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="Freedom">Freedom</button>
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="CORE">CORE</button>
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="Crystal Garden">Crystal Garden</button>
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="Codex">Codex</button>
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="Papillon">Papillon</button>
+          <button type="button" class="status-chip stage-pick-chip" data-stage-name="Moosebar">Moosebar</button>
+        </div>
+      </div>
+      <div class="pin-label-group">
+        <label class="field-label" for="input-pin-label">LABEL (OPTIONAL)</label>
+        <input id="input-pin-label" class="glass-input" type="text" maxlength="28" autocomplete="off" spellcheck="false" placeholder="e.g. Left speaker tower">
+      </div>
+      <div class="pin-sheet-actions">
+        <button type="button" id="btn-save-pin" class="btn-primary btn-full">DROP PIN</button>
+        <button type="button" id="btn-set-rally" class="btn-glass btn-full pin-rally-action" hidden>SET RALLY HERE</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Compass Lock-On Overlay -->
   <div id="compass-overlay" class="compass-overlay" role="dialog" aria-modal="true" aria-labelledby="radar-name" hidden>
     <div class="compass-backdrop" aria-hidden="true"></div>
@@ -180,7 +279,7 @@
           </div>
           <div class="radar-sub-row">
             <span id="radar-age">Just now</span>
-            <span aria-hidden="true">·</span>
+            <span id="radar-sub-sep" aria-hidden="true">·</span>
             <span id="radar-battery">--%</span>
           </div>
         </div>
@@ -190,6 +289,15 @@
           </svg>
         </button>
       </header>
+
+      <div id="radar-flare-banner" class="radar-flare-banner" role="status" hidden>
+        <span id="radar-flare-swatch" class="radar-flare-swatch" aria-hidden="true"></span>
+        <span id="radar-flare-text" class="radar-flare-text">SQUADMATE IS FLASHING</span>
+      </div>
+
+      <div id="radar-stale-banner" class="radar-stale-banner" role="status" hidden>
+        <span id="radar-stale-text" class="radar-stale-text">OLD POSITION · MAY HAVE MOVED</span>
+      </div>
 
       <div class="radar-stage">
         <div id="radar-dial" class="radar-dial-wrap" aria-label="Directional compass radar">
@@ -232,25 +340,109 @@
           <div class="radar-bearing-row">
             <span id="radar-bearing" class="radar-bearing">-- · ---°</span>
           </div>
-          <p id="radar-heading-meta" class="radar-heading-meta">Tap Enable Compass for live heading</p>
+          <p id="radar-heading-meta" class="radar-heading-meta">Tap Enable Compass for live direction</p>
+          <p id="radar-tilt-warning" class="radar-helper-pill" role="status" hidden>HOLD PHONE FLAT</p>
+          <div id="radar-calibrate-banner" class="radar-calibrate-banner" role="status" hidden>
+            <span class="radar-calibrate-text">FIGURE-8 PHONE TO CALIBRATE</span>
+            <button type="button" id="btn-dismiss-calibrate" class="radar-calibrate-dismiss" aria-label="Dismiss calibration hint">DISMISS</button>
+          </div>
+          <button type="button" id="btn-radar-flare" class="btn-primary btn-full radar-flare-cta" hidden>FLARE</button>
         </div>
       </div>
 
       <footer class="radar-actions">
         <button type="button" id="btn-enable-compass" class="btn-primary btn-full">Enable Compass</button>
-        <div class="radar-nudge-row">
+        <div id="radar-quick-reply-row" class="quick-reply-grid radar-quick-replies"></div>
+        <div id="radar-nudge-row" class="radar-nudge-row">
           <button type="button" id="btn-radar-request-ping" class="btn-glass">Request Ping</button>
-          <button type="button" id="btn-radar-share-nudge" class="btn-glass">Share Nudge Link</button>
+          <button type="button" id="btn-radar-share-nudge" class="btn-glass">Share Link</button>
         </div>
-        <button type="button" id="btn-radar-refresh" class="btn-glass btn-full">Refresh My GPS</button>
+        <div class="radar-nudge-row">
+          <button type="button" id="btn-radar-refresh" class="btn-glass">Refresh GPS</button>
+          <button type="button" id="btn-radar-sms" class="btn-glass">Text My GPS</button>
+        </div>
       </footer>
     </div>
+  </div>
+
+  <!-- Full-Screen Flare Beacon Overlay -->
+  <div id="flare-overlay" class="flare-overlay" role="dialog" aria-modal="true" aria-labelledby="flare-name" hidden>
+    <div class="flare-content">
+      <div class="flare-mode-row" role="group" aria-label="Flare light mode">
+        <button type="button" id="btn-flare-steady" class="flare-mode-btn is-active" aria-pressed="true">STEADY</button>
+        <button type="button" id="btn-flare-strobe" class="flare-mode-btn" aria-pressed="false">STROBE</button>
+      </div>
+      <div class="flare-center">
+        <h2 id="flare-name" class="flare-name">YOU</h2>
+        <p id="flare-mode-hint" class="flare-mode-hint">STEADY · HOLD UP</p>
+      </div>
+      <div class="flare-footer">
+        <button type="button" id="btn-flare-exit" class="flare-exit-btn" aria-label="Hold half a second to exit flare mode">
+          <span class="flare-exit-fill" aria-hidden="true"></span>
+          <span class="flare-exit-label">HOLD TO EXIT</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR Invite Sheet -->
+  <div id="qr-sheet" class="pin-sheet" role="dialog" aria-modal="true" aria-labelledby="qr-sheet-title" hidden>
+    <div id="qr-sheet-backdrop" class="pin-sheet-backdrop" aria-hidden="true"></div>
+    <div class="pin-sheet-card glass-sheet qr-sheet-card">
+      <div class="pin-sheet-head">
+        <h2 id="qr-sheet-title" class="pin-sheet-title">SQUAD QR</h2>
+        <button type="button" id="btn-close-qr-sheet" class="floating-status-close" aria-label="Close QR sheet">CLOSE</button>
+      </div>
+      <div id="qr-code-box" class="qr-code-box" aria-label="Squad invite QR code"></div>
+      <div id="qr-code-text" class="qr-code-text tabular">------</div>
+      <div class="pin-sheet-actions">
+        <button type="button" id="btn-qr-copy" class="btn-primary btn-full">COPY LINK</button>
+        <button type="button" id="btn-qr-share" class="btn-glass btn-full">SHARE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Direct Quick Reply Sheet -->
+  <div id="reply-sheet" class="pin-sheet" role="dialog" aria-modal="true" aria-labelledby="reply-sheet-title" hidden>
+    <div id="reply-sheet-backdrop" class="pin-sheet-backdrop" aria-hidden="true"></div>
+    <div class="pin-sheet-card glass-sheet">
+      <div class="pin-sheet-head">
+        <h2 id="reply-sheet-title" class="pin-sheet-title">QUICK REPLY</h2>
+        <button type="button" id="btn-close-reply-sheet" class="floating-status-close" aria-label="Close quick reply">CLOSE</button>
+      </div>
+      <div id="reply-sheet-grid" class="quick-reply-grid"></div>
+    </div>
+  </div>
+
+  <!-- iOS Safari Home Screen Install Guide (one-time, dismissible) -->
+  <div id="ios-install-sheet" class="ios-install-sheet" role="region" aria-label="Install UNLOST on iOS Home Screen" hidden>
+    <div class="ios-install-head">
+      <span class="ios-install-title">INSTALL UNLOST</span>
+      <button type="button" id="btn-dismiss-ios-install" class="floating-status-close" aria-label="Dismiss install guide">DISMISS</button>
+    </div>
+    <p class="ios-install-steps">
+      <span class="ios-install-step">
+        <span>Tap Share</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+          <path d="M12 3v12M8 7l4-4 4 4M5 12v8h14v-8"/>
+        </svg>
+      </span>
+      <span class="ios-install-arrow" aria-hidden="true">→</span>
+      <span class="ios-install-step">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16"/>
+          <path d="M12 8v8M8 12h8"/>
+        </svg>
+        <span>Add to Home Screen</span>
+      </span>
+    </p>
   </div>
 
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

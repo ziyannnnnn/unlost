@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// UNLOST Firestore Security Rules
+//
+// IMPORTANT LIMITATION (NO FIREBASE AUTH):
+// UNLOST currently runs zero-login without Firebase Authentication, so
+// `request.auth` is null and these rules CANNOT verify which person is writing
+// or whether the caller is truly the squad leader or doc owner. Anyone who
+// knows a 6-character squad code can read/write inside that room.
+//
+// RECOMMENDED NEXT STEP (STILL $0 ON SPARK):
+// Enable Firebase Anonymous Authentication (`signInAnonymously()`), bind
+// member document IDs to `request.auth.uid`, and check
+// `request.auth.uid == uid` / `request.auth.uid == resource.data.leaderUid`
+// in these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidLat(v) {
+      return v == null || (v is number && v >= -90 && v <= 90);
+    }
+
+    function isValidLng(v) {
+      return v == null || (v is number && v >= -180 && v <= 180);
+    }
+
+    function isValidMemberWrite(data) {
+      return data.keys().size() <= 16
+        && (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 18))
+        && (!('lat' in data) || isValidLat(data.lat))
+        && (!('lng' in data) || isValidLng(data.lng))
+        && (!('acc' in data) || data.acc == null || (data.acc is number && data.acc >= 0 && data.acc <= 100000))
+        && (!('status' in data) || (data.status is string && data.status.size() >= 1 && data.status.size() <= 24))
+        && (!('battery' in data) || data.battery == null || (data.battery is number && data.battery >= 0 && data.battery <= 100))
+        && (!('ts' in data) || data.ts is number)
+        && (!('joinedAt' in data) || data.joinedAt is number)
+        && (!('paused' in data) || data.paused is bool)
+        && (!('lastWords' in data) || data.lastWords is bool)
+        && (!('trail' in data) || (data.trail is list && data.trail.size() <= 5))
+        && (!('msg' in data) || data.msg == null || (
+          data.msg is map
+          && data.msg.text is string && data.msg.text.size() <= 40
+          && data.msg.to is string && data.msg.to.size() <= 36
+          && data.msg.ts is number
+        ))
+        && (!('pingRequest' in data) || data.pingRequest == null || (
+          data.pingRequest is map
+          && data.pingRequest.from is string && data.pingRequest.from.size() <= 18
+          && data.pingRequest.ts is number
+        ))
+        && (!('seeking' in data) || data.seeking == null || (
+          data.seeking is map
+          && data.seeking.uid is string && data.seeking.uid.size() <= 36
+          && data.seeking.ts is number
+        ))
+        && (!('flare' in data) || data.flare == null || (
+          data.flare is map
+          && data.flare.mode in ['steady', 'strobe']
+          && data.flare.ts is number
+        ))
+        && (!('expiresAt' in data) || data.expiresAt is timestamp);
+    }
+
+    function isValidRoomWrite(data) {
+      return data.keys().size() <= 10
+        && (!('leaderUid' in data) || (data.leaderUid is string && data.leaderUid.size() <= 36))
+        && (!('createdAt' in data) || data.createdAt is number)
+        && (!('updatedAt' in data) || data.updatedAt is number)
+        && (!('pins' in data) || (data.pins is map && data.pins.size() <= 30))
+        && (!('rally' in data) || data.rally == null || (
+          data.rally is map
+          && isValidLat(data.rally.lat)
+          && isValidLng(data.rally.lng)
+          && data.rally.label is string && data.rally.label.size() <= 28
+          && data.rally.ts is number
+        ))
+        && (!('expiresAt' in data) || data.expiresAt is timestamp);
+    }
+
+    match /squads/{code} {
+      // Allow direct lookup by exact 6-char code only; block listing all squads.
+      allow get: if isValidCode(code);
+      allow list: if false;
+      allow create, update: if isValidCode(code) && isValidRoomWrite(request.resource.data);
+      allow delete: if isValidCode(code);
+
+      match /members/{uid} {
+        allow read: if isValidCode(code);
+        allow create, update: if isValidCode(code)
+          && uid.size() >= 1 && uid.size() <= 36
+          && isValidMemberWrite(request.resource.data);
+        allow delete: if isValidCode(code);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

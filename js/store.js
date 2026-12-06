@@ -6,6 +6,15 @@ import {
 const DEMO_SQUAD_PREFIX = 'unlost_demo_squad_';
 const DEMO_META_PREFIX = 'unlost_demo_meta_';
 const DEMO_QUEUE_KEY = 'unlost_demo_queue_v1';
+const TTL_MS = 4 * 24 * 60 * 60 * 1000;
+
+function makeExpiresAt() {
+  const targetMs = Date.now() + TTL_MS;
+  if (fsApi?.Timestamp?.fromMillis) {
+    return fsApi.Timestamp.fromMillis(targetMs);
+  }
+  return targetMs;
+}
 
 const FIRESTORE_CDN = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const FIREBASE_APP_CDN = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
@@ -202,17 +211,23 @@ export async function fetchSquadMembersOnce(code) {
 }
 
 /**
- * Subscribes to live room metadata (`squads/{code}`) for `leaderUid`.
+ * Subscribes to live room metadata (`squads/{code}`) for `leaderUid`, `pins`, and `rally`.
  * Returns an unsubscribe function.
  */
 export function subscribeSquadMeta(code, onMeta) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   if (!normalizedCode) return () => {};
 
+  const normalizeMeta = (data) => ({
+    leaderUid: data?.leaderUid || null,
+    pins: data?.pins && typeof data.pins === 'object' ? data.pins : {},
+    rally: data?.rally && typeof data.rally === 'object' ? data.rally : null
+  });
+
   if (storeMode === 'demo' || !db || !fsApi) {
     const emitMeta = () => {
       const meta = readJson(demoMetaKey(normalizedCode), null);
-      onMeta({ leaderUid: meta?.leaderUid || null });
+      onMeta(normalizeMeta(meta));
     };
 
     emitMeta();
@@ -242,7 +257,7 @@ export function subscribeSquadMeta(code, onMeta) {
     roomDoc,
     (docSnap) => {
       const data = docSnap.exists() ? docSnap.data() : null;
-      onMeta({ leaderUid: data?.leaderUid || null });
+      onMeta(normalizeMeta(data));
     },
     (err) => {
       console.warn('Squad room snapshot error:', err);
@@ -259,7 +274,7 @@ export async function createSquadRoom(code, leaderUid) {
   if (!normalizedCode || !leaderUid) return { ok: false };
 
   const now = Date.now();
-  const payload = { leaderUid, createdAt: now, updatedAt: now };
+  const payload = { leaderUid, createdAt: now, updatedAt: now, expiresAt: makeExpiresAt() };
 
   if (storeMode === 'demo' || !db || !fsApi) {
     writeJson(demoMetaKey(normalizedCode), payload);
@@ -326,10 +341,11 @@ export async function setSquadLeader(code, leaderUid) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   if (!normalizedCode || !leaderUid) return;
 
-  const payload = { leaderUid, updatedAt: Date.now() };
+  const payload = { leaderUid, updatedAt: Date.now(), expiresAt: makeExpiresAt() };
 
   if (storeMode === 'demo' || !db || !fsApi) {
-    writeJson(demoMetaKey(normalizedCode), payload);
+    const existing = readJson(demoMetaKey(normalizedCode), {}) || {};
+    writeJson(demoMetaKey(normalizedCode), { ...existing, ...payload });
     window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
     return;
   }
@@ -458,21 +474,38 @@ export async function leaveSquadMember(code, uid) {
 }
 
 /**
- * Writes a compact ~60-byte ping `{ name, lat, lng, status, battery, ts }`
+ * Writes a compact ping `{ name, lat, lng, acc, status, battery, ts, paused, lastWords, trail, expiresAt }`
  * to `squads/{code}/members/{uid}`. Queues offline and auto-syncs on reconnect.
  */
 export async function pingMember(code, uid, payload) {
   const normalizedCode = String(code || '').trim().toUpperCase();
+  const paused = Boolean(payload.paused);
   const compactPayload = {
     name: String(payload.name || 'Anon').slice(0, 18),
-    lat: Number.isFinite(payload.lat) ? Number(payload.lat.toFixed(6)) : null,
-    lng: Number.isFinite(payload.lng) ? Number(payload.lng.toFixed(6)) : null,
-    status: String(payload.status || 'Mainstage'),
+    lat: paused ? null : (Number.isFinite(payload.lat) ? Number(payload.lat.toFixed(6)) : null),
+    lng: paused ? null : (Number.isFinite(payload.lng) ? Number(payload.lng.toFixed(6)) : null),
+    acc: paused ? null : (Number.isFinite(payload.acc) ? Math.max(0, Math.round(payload.acc)) : null),
+    status: String(payload.status || 'Mainstage').slice(0, 24),
     battery: Number.isFinite(payload.battery) ? Math.round(payload.battery) : null,
-    ts: Number(payload.ts || Date.now())
+    ts: Number(payload.ts || Date.now()),
+    paused,
+    expiresAt: makeExpiresAt()
   };
   if (Number.isFinite(payload.joinedAt)) {
     compactPayload.joinedAt = Number(payload.joinedAt);
+  }
+  if (typeof payload.lastWords === 'boolean') {
+    compactPayload.lastWords = payload.lastWords;
+  }
+  if (Array.isArray(payload.trail)) {
+    compactPayload.trail = payload.trail
+      .filter((pt) => pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lng))
+      .slice(-5)
+      .map((pt) => ({
+        lat: Number(pt.lat.toFixed(6)),
+        lng: Number(pt.lng.toFixed(6)),
+        ts: Number(pt.ts || compactPayload.ts)
+      }));
   }
 
   if (storeMode === 'demo' || !db || !fsApi) {
@@ -537,7 +570,11 @@ export async function requestMemberPing(code, targetUid, fromName) {
   }
 
   const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', targetUid);
-  const writePromise = fsApi.setDoc(memberDoc, { pingRequest }, { merge: true });
+  const writePromise = fsApi.setDoc(
+    memberDoc,
+    { pingRequest, expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
 
   if (!navigator.onLine) {
     writePromise.catch(() => {});
@@ -552,6 +589,342 @@ export async function requestMemberPing(code, targetUid, fromName) {
     return { ok: true };
   } catch (err) {
     console.warn('Request ping error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Sets or clears `{ seeking: { uid, ts } | null }` on `squads/{code}/members/{uid}`
+ * so crewmates know who is actively heading toward whom.
+ */
+export async function setMemberSeeking(code, uid, seeking) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !uid) return { ok: false };
+
+  const normalizedSeeking = seeking && seeking.uid
+    ? { uid: String(seeking.uid), ts: Number(seeking.ts || Date.now()) }
+    : null;
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const membersMap = ensureDemoSquad(normalizedCode);
+    if (!membersMap[uid]) return { ok: false };
+    membersMap[uid] = { ...membersMap[uid], seeking: normalizedSeeking };
+    writeJson(demoSquadKey(normalizedCode), membersMap);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', uid);
+  const writePromise = fsApi.setDoc(
+    memberDoc,
+    { seeking: normalizedSeeking, expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Set member seeking error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Sets or clears `{ flare: { ts, mode } | null }` on `squads/{code}/members/{uid}`
+ * so squadmates searching in radar know to look for the screen beacon.
+ */
+export async function setMemberFlare(code, uid, flare) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !uid) return { ok: false };
+
+  const normalizedFlare = flare
+    ? {
+        ts: Number(flare.ts || Date.now()),
+        mode: flare.mode === 'strobe' ? 'strobe' : 'steady'
+      }
+    : null;
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const membersMap = ensureDemoSquad(normalizedCode);
+    if (!membersMap[uid]) return { ok: false };
+    membersMap[uid] = { ...membersMap[uid], flare: normalizedFlare };
+    writeJson(demoSquadKey(normalizedCode), membersMap);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', uid);
+  const writePromise = fsApi.setDoc(
+    memberDoc,
+    { flare: normalizedFlare, expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Set member flare error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Adds or updates a room-level shared pin on `squads/{code}` (`pins.{pinId}`).
+ */
+export async function addPin(code, pin) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode || !pin || !Number.isFinite(pin.lat) || !Number.isFinite(pin.lng)) {
+    return { ok: false };
+  }
+
+  const allowedTypes = ['stage', 'rally', 'spot', 'locker', 'entrance', 'pickup', 'toilet', 'firstaid'];
+  const type = allowedTypes.includes(pin.type) ? pin.type : 'spot';
+  const pinId = String(pin.id || `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '');
+  const entry = {
+    type,
+    label: String(pin.label || type.toUpperCase()).trim().slice(0, 28) || type.toUpperCase(),
+    lat: Number(pin.lat.toFixed(6)),
+    lng: Number(pin.lng.toFixed(6)),
+    by: String(pin.by || ''),
+    ts: Number(pin.ts || Date.now())
+  };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const existing = readJson(demoMetaKey(normalizedCode), {}) || {};
+    const pins = existing.pins && typeof existing.pins === 'object' ? { ...existing.pins } : {};
+    pins[pinId] = entry;
+    writeJson(demoMetaKey(normalizedCode), { ...existing, pins, updatedAt: Date.now() });
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true, id: pinId };
+  }
+
+  const roomDoc = fsApi.doc(db, 'squads', normalizedCode);
+  const writePromise = fsApi.setDoc(
+    roomDoc,
+    { pins: { [pinId]: entry }, updatedAt: Date.now(), expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, id: pinId, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true, id: pinId };
+  } catch (err) {
+    console.warn('Add pin error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Deletes a room-level shared pin from `squads/{code}` (`pins.{pinId}`).
+ */
+export async function removePin(code, pinId) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  const safeId = String(pinId || '').trim();
+  if (!normalizedCode || !safeId) return { ok: false };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const existing = readJson(demoMetaKey(normalizedCode), {}) || {};
+    const pins = existing.pins && typeof existing.pins === 'object' ? { ...existing.pins } : {};
+    delete pins[safeId];
+    writeJson(demoMetaKey(normalizedCode), { ...existing, pins, updatedAt: Date.now() });
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const roomDoc = fsApi.doc(db, 'squads', normalizedCode);
+  const writePromise = fsApi.setDoc(
+    roomDoc,
+    { pins: { [safeId]: fsApi.deleteField() }, updatedAt: Date.now(), expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Remove pin error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Sets or clears the single room-level rally point on `squads/{code}`.
+ */
+export async function setRallyPoint(code, rally) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode) return { ok: false };
+
+  const normalizedRally = rally && Number.isFinite(rally.lat) && Number.isFinite(rally.lng)
+    ? {
+        lat: Number(rally.lat.toFixed(6)),
+        lng: Number(rally.lng.toFixed(6)),
+        label: String(rally.label || 'Rally Point').trim().slice(0, 28) || 'Rally Point',
+        ts: Number(rally.ts || Date.now()),
+        by: String(rally.by || '')
+      }
+    : null;
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const existing = readJson(demoMetaKey(normalizedCode), {}) || {};
+    writeJson(demoMetaKey(normalizedCode), {
+      ...existing,
+      rally: normalizedRally,
+      updatedAt: Date.now()
+    });
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const roomDoc = fsApi.doc(db, 'squads', normalizedCode);
+  const writePromise = fsApi.setDoc(
+    roomDoc,
+    { rally: normalizedRally, updatedAt: Date.now(), expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Set rally point error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Sends a one-tap quick reply `{ msg: { text, to, ts } }` on the sender's member doc.
+ */
+export async function sendQuickReply(code, uid, text, to = 'all') {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  const cleanText = String(text || '').trim().slice(0, 40);
+  if (!normalizedCode || !uid || !cleanText) return { ok: false };
+
+  const msg = {
+    text: cleanText,
+    to: to === 'all' ? 'all' : String(to).slice(0, 36),
+    ts: Date.now()
+  };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    const membersMap = ensureDemoSquad(normalizedCode);
+    if (!membersMap[uid]) return { ok: false };
+    membersMap[uid] = { ...membersMap[uid], msg, expiresAt: makeExpiresAt() };
+    writeJson(demoSquadKey(normalizedCode), membersMap);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  const memberDoc = fsApi.doc(db, 'squads', normalizedCode, 'members', uid);
+  const writePromise = fsApi.setDoc(
+    memberDoc,
+    { msg, expiresAt: makeExpiresAt() },
+    { merge: true }
+  );
+
+  if (!navigator.onLine) {
+    writePromise.catch(() => {});
+    return { ok: true, queued: true };
+  }
+
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Send quick reply error:', err);
+    return { ok: false, error: err };
+  }
+}
+
+/**
+ * Deletes every member document in `squads/{code}/members` and then deletes `squads/{code}`.
+ */
+export async function endSquadRoom(code) {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode) return { ok: false };
+
+  if (storeMode === 'demo' || !db || !fsApi) {
+    try {
+      localStorage.removeItem(demoSquadKey(normalizedCode));
+      localStorage.removeItem(demoMetaKey(normalizedCode));
+    } catch {
+      // Ignore storage removal errors
+    }
+    const remainingQueue = getDemoQueue().filter((item) => item.code !== normalizedCode);
+    writeJson(DEMO_QUEUE_KEY, remainingQueue);
+    window.dispatchEvent(new CustomEvent('unlost:demo-sync', { detail: { code: normalizedCode } }));
+    return { ok: true };
+  }
+
+  try {
+    const membersSnap = await Promise.race([
+      fsApi.getDocs(fsApi.collection(db, 'squads', normalizedCode, 'members')),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+    ]);
+
+    if (membersSnap) {
+      const deletes = [];
+      membersSnap.forEach((docSnap) => {
+        deletes.push(fsApi.deleteDoc(docSnap.ref));
+      });
+      await Promise.race([
+        Promise.all(deletes),
+        new Promise((resolve) => setTimeout(resolve, 4000))
+      ]);
+    }
+
+    await Promise.race([
+      fsApi.deleteDoc(fsApi.doc(db, 'squads', normalizedCode)),
+      new Promise((resolve) => setTimeout(resolve, 4000))
+    ]);
+    return { ok: true };
+  } catch (err) {
+    console.warn('End squad error:', err);
     return { ok: false, error: err };
   }
 }

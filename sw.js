@@ -1,4 +1,5 @@
-const CACHE_NAME = 'unlost-shell-v15';
+const CACHE_NAME = 'unlost-shell-v19';
+const TILES_CACHE_NAME = 'unlost-tiles-v1';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -12,6 +13,12 @@ const APP_SHELL_ASSETS = [
   './icons/icon.svg'
 ];
 
+const CDN_WARM_ASSETS = [
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+  'https://unpkg.com/qrcode-generator@1.4.4/qrcode.js'
+];
+
 const BYPASS_HOSTS = [
   'firestore.googleapis.com',
   'firebase.googleapis.com',
@@ -22,7 +29,16 @@ const BYPASS_HOSTS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then(async (cache) => {
+        await cache.addAll(APP_SHELL_ASSETS);
+        await Promise.allSettled(
+          CDN_WARM_ASSETS.map((url) =>
+            fetch(url)
+              .then((res) => (res && (res.ok || res.type === 'opaque') ? cache.put(url, res) : null))
+              .catch(() => null)
+          )
+        );
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -64,7 +80,38 @@ self.addEventListener('fetch', (event) => {
     || url.hostname === 'tile.openstreetmap.org'
     || url.hostname.endsWith('.tile.openstreetmap.org');
 
-  if (isFirebaseCdn || isLeafletCdn || isMapTiles) {
+  if (isMapTiles) {
+    event.respondWith((async () => {
+      const tilesCache = await caches.open(TILES_CACHE_NAME);
+      let cachedTile = await tilesCache.match(request);
+
+      if (!cachedTile && url.hostname.endsWith('.basemaps.cartocdn.com')) {
+        for (const sub of ['a', 'b', 'c', 'd']) {
+          const altUrl = `https://${sub}.basemaps.cartocdn.com${url.pathname}`;
+          cachedTile = await tilesCache.match(altUrl);
+          if (cachedTile) break;
+        }
+      }
+      if (cachedTile) return cachedTile;
+
+      const runtimeCache = await caches.open(CACHE_NAME);
+      const cachedRuntime = await runtimeCache.match(request);
+      if (cachedRuntime) return cachedRuntime;
+
+      try {
+        const res = await fetch(request);
+        if (res && (res.ok || res.type === 'opaque')) {
+          runtimeCache.put(request, res.clone()).catch(() => {});
+        }
+        return res;
+      } catch {
+        return new Response('', { status: 504, statusText: 'Offline tile' });
+      }
+    })());
+    return;
+  }
+
+  if (isFirebaseCdn || isLeafletCdn) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);

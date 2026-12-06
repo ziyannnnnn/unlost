@@ -86,14 +86,19 @@ function getScreenOrientationAngle() {
  * DeviceOrientationEvent.requestPermission() and Android deviceorientationabsolute.
  */
 export class CompassController {
-  constructor(onHeading, onStateChange) {
+  constructor(onHeading, onStateChange, onHealth) {
     this.onHeading = onHeading;
     this.onStateChange = onStateChange;
+    this.onHealth = onHealth;
     this.active = false;
     this.smoothedHeading = null;
     this._eventName = null;
     this._fallbackTimer = null;
     this._receivedReading = false;
+    this._headingSamples = [];
+    this._lastHealthEmitTs = 0;
+    this._lastTilted = false;
+    this._lastJittery = false;
     this._handleOrientation = this._handleOrientation.bind(this);
   }
 
@@ -131,6 +136,10 @@ export class CompassController {
 
     this._receivedReading = false;
     this.smoothedHeading = null;
+    this._headingSamples = [];
+    this._lastHealthEmitTs = 0;
+    this._lastTilted = false;
+    this._lastJittery = false;
 
     if ('ondeviceorientationabsolute' in window) {
       this._eventName = 'deviceorientationabsolute';
@@ -160,6 +169,10 @@ export class CompassController {
     }
     this._eventName = null;
     this.active = false;
+    this._headingSamples = [];
+    this._lastTilted = false;
+    this._lastJittery = false;
+    this.onHealth?.({ tiltDeg: 0, isTilted: false, isJittery: false });
   }
 
   _handleOrientation(event) {
@@ -191,6 +204,52 @@ export class CompassController {
     } else {
       const delta = ((((normalized - this.smoothedHeading) % 360) + 540) % 360) - 180;
       this.smoothedHeading = ((this.smoothedHeading + delta * 0.28) % 360 + 360) % 360;
+    }
+
+    const now = Date.now();
+    this._headingSamples.push({ ts: now, heading: normalized });
+    const cutoff = now - 2000;
+    while (this._headingSamples.length > 0 && this._headingSamples[0].ts < cutoff) {
+      this._headingSamples.shift();
+    }
+
+    const hasTilt = typeof event.beta === 'number' && Number.isFinite(event.beta)
+      || typeof event.gamma === 'number' && Number.isFinite(event.gamma);
+    const beta = typeof event.beta === 'number' && Number.isFinite(event.beta) ? event.beta : 0;
+    const gamma = typeof event.gamma === 'number' && Number.isFinite(event.gamma) ? event.gamma : 0;
+    const tiltDeg = hasTilt ? Math.min(180, Math.hypot(beta, gamma)) : 0;
+    const isTilted = tiltDeg > 35;
+
+    let isJittery = false;
+    if (this._headingSamples.length >= 6) {
+      let totalAbsDelta = 0;
+      let reversals = 0;
+      let prevSign = 0;
+      for (let i = 1; i < this._headingSamples.length; i += 1) {
+        const prev = this._headingSamples[i - 1].heading;
+        const curr = this._headingSamples[i].heading;
+        const step = ((((curr - prev) % 360) + 540) % 360) - 180;
+        totalAbsDelta += Math.abs(step);
+        if (Math.abs(step) > 8) {
+          const sign = step > 0 ? 1 : -1;
+          if (prevSign !== 0 && sign !== prevSign) {
+            reversals += 1;
+          }
+          prevSign = sign;
+        }
+      }
+      isJittery = reversals >= 3 && totalAbsDelta >= 85;
+    }
+
+    if (
+      isTilted !== this._lastTilted ||
+      isJittery !== this._lastJittery ||
+      now - this._lastHealthEmitTs >= 250
+    ) {
+      this._lastTilted = isTilted;
+      this._lastJittery = isJittery;
+      this._lastHealthEmitTs = now;
+      this.onHealth?.({ tiltDeg: Math.round(tiltDeg), isTilted, isJittery });
     }
 
     this.onHeading?.(this.smoothedHeading);
